@@ -11,7 +11,7 @@ This file is the working context that is not obvious from the code. The rest
 of the doc map: `docs/steam-routing.md` is the analysis of Steam's shipped UI
 bundle (how its clicks actually work); `docs/notification-types.md` maps
 every type number to a name and what Steam's click does;
-`docs/experiments/click-replay.md` is the measured record behind the hybrid
+`docs/decisions/click-replay.md` is the measured record behind the hybrid
 design, including its incidents and memory result; `docs/regeneration.md`
 records how the routing catalog and protobuf schema were restored from
 `backup/routing-catalog`;
@@ -394,3 +394,52 @@ action.
   overlay, instance objects as browserInfo, the appid-0 playtime ingestion)
   are recorded beside the current rules in `frontend/routes.ts` and
   `docs/steam-routing.md`.
+
+## Layout
+
+```
+millennium.toml           plugin manifest; starlight packs everything below
+frontend/index.tsx        Millennium entrypoint + settings panel
+frontend/runtime.ts       shared popup lifecycle: hook, wait, deliver (Steam's CEF)
+frontend/notification.ts  React tree -> typed notification (feeds the log)
+frontend/toasttext.ts      preserve rendered localized copy; split title/body
+frontend/click.ts         validate/encode the durable click envelope
+frontend/replay.ts        stash Steam's handler by random token; invoke it
+frontend/routes.ts        verified durable fallback catalog
+frontend/choose.ts        which handler a click may invoke (pure, offline-tested)
+frontend/fiber.ts         the __reactFiber discovery both walkers share
+frontend/toast.ts         a toast's name parsed once; its portal-rooted fiber tree
+frontend/steam.ts         g_PopupManager lookups: findPopup, mainWindow
+frontend/log.ts           dlog/safeJson
+frontend/logvocab.ts      the log-prefix vocabulary tools/capture greps
+frontend/clickbridge.ts   replay on matching surface; live-focus fallback otherwise
+frontend/backend.ts       the typed ffi bridge to backend/main.lua
+frontend/devfire.ts       tools/fire door, gated by a setting
+frontend/SettingsPanel.tsx settings panel, built from Millennium's components
+frontend/settings.ts      the live settings snapshot over the config store
+frontend/settings-schema.ts keys, defaults, validation and panel policy
+                          (Millennium-free, so tools import it)
+frontend/settings-actions.ts the panel's write serialization
+frontend/devcommand.ts    dev-door command validation (tools/fire, devfire.ts)
+frontend/diagnostics.ts   the verbose-diagnostics gate behind dlog
+backend/main.lua          marshaller + per-OS spawn seam (Millennium Lua host)
+backend/game_focus.lua    host focus contract: game / desktop / unknown
+backend/focus/*.lua       Linux Gamescope ownership; libwayland binding + ABI check
+tools/notify-action       POSIX delivery; live action launches canonical URL,
+                          Quickshell gets Quattro's fixed argv history hint
+tools/notify-action.ps1   Windows delivery: WinRT toast, protocol-activation
+                          click + one-shot route-aware focus (EXPERIMENTAL)
+tools/lib/snn.ts          the dev tools' shared paths per platform and the log
+                          vocabulary; mirrors backend/main.lua and frontend/log.ts
+tools/lib/capture.ts      tools/capture's staleness verdict and newest-source rule
+tools/lib/devtools.ts     tools/fire's argument grammar
+tools/lib/host-client.ts  status, settings, sample and fire through Millennium
+                          (tools/fire, tools/capture, tools/config)
+tools/lib/toastdb.ts      what Windows recorded: the notification database and
+                          the toast-XML reader
+tools/lib/mep.ts          Millennium's external protocol: socket, framing, one
+                          request -> one reply (tools/mep is the shell door)
+tools/lib/msgpack.ts      the msgpack codec MEP speaks, exact integers
+tools/lib/json.ts         JSON with exact integers past 2^53
+frontend/steamurl.ts      register and validate the canonical Steam URL
+```

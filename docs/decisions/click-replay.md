@@ -1,4 +1,4 @@
-# Experiment: replay Steam's own toast click handler
+# Decision: replay Steam's own toast click handler
 
 Status: run 2026-08-29, verdict below. Branch: `experiment/click-replay`.
 Main untouched.
@@ -300,73 +300,3 @@ records why, next to the other dead ends.
 - Evidence is `~/.cache/steam-native-notifications/plugin.log` lines, quoted in the
   session. New `replay:` prefixes are fine; renaming existing prefixes blinds
   tools/capture.
-
-## Kickoff prompt
-
-Paste into a fresh agent session:
-
-```
-Working directory: /home/ty/Code/steam-native-notifications
-
-Read first, in order: CLAUDE.md, docs/HANDOFF.md,
-docs/experiments/click-replay.md (the plan you are executing). Consult
-docs/steam-routing.md, frontend/notification.ts, frontend/clickbridge.ts,
-frontend/overlay.ts, frontend/index.tsx, frontend/devfire.ts as you touch
-each area.
-
-Task: run the click-handler replay experiment exactly as the plan's Method
-section describes, steps 1 through 5.
-
-Branch rule: create `experiment/click-replay` off main and commit only
-there. Never commit to main. Main's behavior stays untouched.
-
-Hard constraints:
-- A full Steam restart is required for ANY frontend or backend change:
-  `steam -shutdown && sleep 15 && setsid uwsm-app -- gtk-launch
-  steam.desktop`; if Steam is not up after the sleep, launch again.
-- Before diagnosing anything, run `tools/capture`. If it says STALE, restart
-  Steam. Never diagnose past a stale bundle.
-- `tools/fire` needs the "Accept test commands from tools/fire" toggle ON in
-  Millennium > Plugins > Steam Native Notifications. No `dev-fire:` log line means
-  the toggle is off. A `dev-fire:` line with no `from-toast` line means one
-  of Steam's own gates ate the toast (see HANDOFF, testing methodology).
-- Diagnostics must never throw. Use dlog/safeJson from frontend/log.ts;
-  wrap every fn.toString() and every handler invoke in try/catch. Do not
-  rename any existing log prefix; add new lines under a `replay:` prefix.
-- Offline gate before any claim and before every commit: `bun run
-  typecheck`, `bun run test`, `bun run build`.
-- Do not invoke an unidentified handler on a type with side effects
-  (IncomingVoiceChat accepts calls). Inspect the candidate dump first.
-- Mirror Steam: if replay of a type does nothing and Steam's own toast click
-  does nothing, that cell PASSES.
-
-Commit style: `<type>(<scope>): Subject`, e.g. `feat(frontend): Stash the
-toast click handler`. No AI attribution of any kind: no Co-Authored-By, no
-"Generated with" footers, no mention of agents in messages.
-
-Steps, with report-back checkpoints:
-1. Fiber walk extension (plan step 1). Build, restart Steam, fire
-   TestSystemUpdate 1, quote the `replay: candidates` log line.
-   CHECKPOINT: report the candidate list (prop names, depths, toString
-   snippets) and whether a plausible outermost handler exists. Wait for
-   go-ahead if the candidates look ambiguous; otherwise continue.
-2. Devfire probe (plan step 2): `--replay inspect` and `--replay invoke`,
-   gated on the devFire setting.
-3. Lifecycle matrix (plan step 3), SystemUpdate, cells a through e. Cell b
-   (invoke after the toast closed) is the kill test: if it throws before
-   routing, STOP and report.
-   CHECKPOINT: report the five cells as a table with the exact plugin.log
-   line per cell and whether the destination visibly opened.
-4. Type matrix (plan step 4) in the plan's order, comparing against the
-   current bridge's verified behavior. Count focus-mismatch regressions.
-5. Durability (plan step 5) if a Steam update lands during the experiment;
-   otherwise record it as not exercised.
-   CHECKPOINT: final report: success/abort verdict against the plan's
-   criteria, the evidence lines, and the recommended path (full replay,
-   hybrid, or close the branch).
-
-Evidence is plugin.log lines quoted in the session, never claims. Click
-within ~8s of a desktop notification appearing (quickshell expires the
-popup and the action dies with it). Watch the Steam client while clicking;
-an unwatched navigation looks like nothing.
-```

@@ -37,7 +37,7 @@ sl=$PWD/node_modules/.bin/starlight d=$(mktemp -d) && git clone -q . "$d" &&
   locks the toast decode (notification.ts) and the click chooser (choose.ts):
   the twin/sole/refuse rules that keep a replayed click from ever running the
   wrong handler. **Never loosen a refusal fixture** — the refusals encode the
-  measured toast-slot leak (docs/experiments/click-replay.md, "Build-out
+  measured toast-slot leak (docs/decisions/click-replay.md, "Build-out
   incidents").
 
 ## The gate is necessary, not sufficient

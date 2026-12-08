@@ -8,7 +8,7 @@
  * else is null and the toast stays unclickable: a wrong invoke ACTS (a
  * voice-chat accept answers the call), and invoking less than the DOM
  * click leaked toast display slots until no toast rendered at all
- * (measured 2026-08-29; docs/experiments/click-replay.md, "Build-out
+ * (measured 2026-08-29; docs/decisions/click-replay.md, "Build-out
  * incidents").
  */
 
