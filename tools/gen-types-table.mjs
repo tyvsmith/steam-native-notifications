@@ -18,7 +18,9 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadFrontendModules } from './load-frontend.mjs';
+import * as routes from '../frontend/routes.ts';
+import * as urlstore from '../frontend/urlstore.ts';
+import * as identity from '../frontend/identity.ts';
 import { parseProto } from './proto.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -27,8 +29,6 @@ const { types, messages } = parseProto(
 );
 
 // --- the real routing rules, loaded from the frontend ------------------
-
-const { routes, urlstore, identity } = loadFrontendModules(['routes', 'urlstore', 'identity']);
 
 // The templates a live client served, recorded in docs/steam-routing.md
 // ("The URL store"), and a well-formed placeholder identity: enough for every

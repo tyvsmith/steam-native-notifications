@@ -62,9 +62,10 @@ jobs:
         with:
           bun-version: 1.4.3
 
-      # tools/test-backend runs backend/main.lua with Millennium stubbed.
+      # tools/test-backend runs backend/main.lua under LuaJIT, Millennium's
+      # Lua runtime, with Millennium stubbed.
       - name: Install test runtimes
-        run: sudo apt-get update && sudo apt-get install -y lua5.4 luajit libwayland-client0
+        run: sudo apt-get update && sudo apt-get install -y luajit libwayland-client0
 
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
@@ -72,7 +73,6 @@ jobs:
       # Lua backend + notify-action seams (notify-send/gdbus shimmed), and
       # the frontend's toast decode + click chooser, compiled offline.
       - run: bun run test
-      - run: bun test tools/publication-policy.test.ts tools/release-notes.test.ts
 
       # No build step may write a tracked file.
       - name: Builds leave the checkout clean

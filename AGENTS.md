@@ -54,7 +54,8 @@ retired standalone host exercise the shared helper only. See
 ```sh
 bun run build          # type-check, pack + install the .star
 bun run typecheck      # tsc --noEmit on its own
-bun run test           # backend, routes, toast decode, chooser, click dispatch
+bun run test           # bun test suites, then the backend and focus tests
+                       # under LuaJIT (tools/test.ts)
 tools/capture          # is the running .star current, did the hook attach,
                        # what did the last notifications carry
 tools/config set devMode true # show the developer toggles in the panel
@@ -74,8 +75,8 @@ run on every platform from the same files; on Windows prefix them with
 usage header (printed by `usageFromHeader`) and imports its body from
 `tools/lib/cli/<name>.ts`, so `bun run typecheck` covers the tools along with
 `tools/lib` and the bun tests. Their shared paths live in
-`tools/lib/snn.ts`, which also mirrors the log-prefix contract `frontend/log.ts`
-owns; Millennium's external protocol (socket path, framing, transport) is
+`tools/lib/snn.ts`, which re-exports the log-prefix contract from
+`frontend/logvocab.ts`; Millennium's external protocol (socket path, framing, transport) is
 `tools/lib/mep.ts`. `bun test tools/devtools.test.ts tools/mep.test.ts
 tools/snn.test.ts tools/toastdb.test.ts` pins the argument grammar, the
 msgpack codec, the MEP framing and transport against a stub socket server,
@@ -130,14 +131,14 @@ Run both, then confirm behaviour in the running client.
 
 **The store packs a bare checkout** (`starlight pack --release
 --source-commit`, no install or build): frontend and backend may import only
-committed files, and no build may write a tracked file. CI's `store-pack` job
-and clean-checkout step enforce this. `package.json` keeps `starlight lsp`'s
+committed files, and no build may write a tracked file. CI's bare pack, run
+before `bun install`, and its clean-checkout step enforce this. `package.json` keeps `starlight lsp`'s
 format (no final newline).
 
 **Diagnostics must never throw.** A debug log calling `JSON.stringify` on a
 BigInt silently killed every notification. Use `safeJson`; keep `dlog` wrapped.
-The log prefixes in `frontend/log.ts` own the vocabulary; `tools/lib/snn.ts`
-mirrors it for the tools and `tools/capture` greps it. `tools/snn.test.ts`
+The log prefixes live in `frontend/logvocab.ts` (no `millennium` import);
+`frontend/log.ts` and `tools/lib/snn.ts` import it and `tools/capture` greps it. `tools/snn.test.ts`
 reads the producers and fails on a prefix none of them writes, so a renamed
 prefix breaks the suite rather than silently blinding the triage tool.
 
@@ -230,8 +231,8 @@ frontend/replay.ts        stash Steam's handler by random token; invoke it
 frontend/routes.ts        verified durable fallback catalog
 frontend/choose.ts        which handler a click may invoke (pure, offline-tested)
 frontend/fiber.ts         the __reactFiber discovery both walkers share
-frontend/log.ts           dlog/safeJson; owns the log-prefix vocabulary that
-                          tools/lib/snn.ts mirrors
+frontend/log.ts           dlog/safeJson
+frontend/logvocab.ts      the log-prefix vocabulary tools/capture greps
 frontend/clickbridge.ts   replay on matching surface; live-focus fallback otherwise
 frontend/devfire.ts       tools/fire door, gated by a setting
 frontend/SettingsPanel.tsx settings panel; settings.ts, per-key config store

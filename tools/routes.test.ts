@@ -1,28 +1,29 @@
-#!/usr/bin/env bun
 // Exercise the frontend routing subgraph without Steam.
 //
 // Every expected URL below is a full literal string: these tests lock the
 // verified behavior of routes.ts (docs/steam-routing.md carries the citations),
 // so a routing change must show up here as a changed literal, reviewed as such.
 
+import { expect, test } from 'bun:test';
 import { sampleCommand } from '../shared/dev-command';
-import { loadFrontendModules } from './load-frontend.mjs';
+import * as routesModule from '../frontend/routes';
+import * as urlstoreModule from '../frontend/urlstore';
+import * as identityModule from '../frontend/identity';
+import * as notificationModule from '../frontend/notification';
+import * as schemaModule from '../frontend/generated/notifications';
 
-const mods = loadFrontendModules(['routes', 'urlstore', 'identity', 'notification', 'generated/notifications']);
-const { routes, urlstore, identity, notification } = mods;
-const schema = mods['generated/notifications'];
+// Fixtures feed deliberately malformed shapes; the modules are untyped here.
+const routes: any = routesModule;
+const urlstore: any = urlstoreModule;
+const identity: any = identityModule;
+const notification: any = notificationModule;
+const schema: any = schemaModule;
 
-let failures = 0;
-function check(what, ok, detail) {
-	if (ok) {
-		console.log(`  ok   ${what}`);
-	} else {
-		failures += 1;
-		console.log(`  FAIL ${what}${detail ? `\n       ${detail}` : ''}`);
-	}
+function check(what: string, ok: unknown, detail?: string): void {
+	test(what, () => { if (!ok) throw new Error(detail ?? what); });
 }
-function is(what, got, want) {
-	check(what, Object.is(got, want), `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+function is(what: string, got: unknown, want: unknown): void {
+	test(what, () => { expect(got).toBe(want as any); });
 }
 
 // The templates a live client served (docs/steam-routing.md, "The URL store"),
@@ -75,7 +76,7 @@ urlstore.seedUrlTemplates(TEMPLATES);
 
 // --- serverRoute -----------------------------------------------------------
 
-function server(type, body = {}, url) {
+function server(type: number, body: unknown = {}, url?: string): unknown {
 	return routes.serverRoute({ type, body, url });
 }
 
@@ -93,7 +94,7 @@ is('serverRoute 6 MajorSale opens the body link',
 	server(6, { link: 'https://store.steampowered.com/sale/example/' }),
 	'steam://openurl/https://store.steampowered.com/sale/example/');
 is('serverRoute 6 without a link routes nothing', server(6), null);
-const sample = sampleCommand().server;
+const sample = (sampleCommand() as { server: { type: number; body: unknown } }).server;
 is('branded General sample opens Steam', server(sample.type, sample.body), 'steam://open/main');
 
 is('serverRoute 10 General opens the body link',
@@ -160,12 +161,12 @@ identity.setIdentity('76561197960287930');
 // The real input is a popup window whose React tree carries Steam's decoded
 // notification; these fixtures fake just the surfaces it reads -- an element
 // list with a __reactFiber key and a fiber chain -- with plain objects.
-function fiberChain(props, depth) {
-	let fiber = { memoizedProps: { notification: props } };
+function fiberChain(props: unknown, depth: number): any {
+	let fiber: any = { memoizedProps: { notification: props } };
 	for (let i = 0; i < depth; i++) fiber = { memoizedProps: {}, return: fiber };
 	return fiber;
 }
-function toastWindow(fiber) {
+function toastWindow(fiber: unknown): any {
 	const el = fiber ? { __reactFiber$test: fiber } : {};
 	return { document: { querySelectorAll: () => [el] } };
 }
@@ -223,5 +224,3 @@ is('finished recording names the clip', routes.clientOverlayAction(56, { clip_id
 is('instant clip without an id falls back to the grid', routes.clientOverlayAction(58, {}), 'media');
 is('routed types carry no action token', routes.clientOverlayAction(1, { appid: 570 }), null);
 
-console.log(failures === 0 ? '\nPASS' : `\n${failures} FAILED`);
-process.exit(failures === 0 ? 0 : 1);

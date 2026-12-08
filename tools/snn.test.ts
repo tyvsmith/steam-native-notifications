@@ -59,12 +59,6 @@ describe('the log prefixes the tools read', () => {
 		});
 	}
 
-	test('each regex is the alternation of its prefixes, nothing more', () => {
-		expect(LOG.hook.source).toBe(LOG_PREFIXES.hook.join('|'));
-		expect(LOG.startup.source).toBe(LOG_PREFIXES.startup.join('|'));
-		expect(LOG.notification.source).toBe(LOG_PREFIXES.notification.join('|'));
-	});
-
 	test('the toast verdict matches with the name in the middle', () => {
 		expect(LOG.notification.test(line('toast notificationtoasts_10004_desktop -> {"title":"Aircar"}'))).toBe(true);
 		expect(LOG.notification.test(line('toast notificationtoasts_10004_desktop left open: notify failed: transport closed'))).toBe(true);

@@ -1,8 +1,8 @@
-// Shared plumbing for the dev tools (tools/fire, tools/capture, tools/mep):
-// the plugin's identity, where its runtime state and the installed .star live
-// on each platform, how to read plugin.log, and
-// the log-prefix contract from frontend/log.ts. backend/main.lua computes the
-// same paths; a change there is a change here.
+// Shared plumbing for the dev tools (tools/fire, tools/capture, tools/config,
+// tools/mep): the plugin's identity, where its runtime state and the installed
+// .star live on each platform, and how to read plugin.log. The log-prefix
+// contract lives in frontend/logvocab.ts. backend/main.lua computes the same
+// paths; a change there is a change here.
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -15,73 +15,7 @@ export const IS_WINDOWS = process.platform === 'win32';
 /** The environment a path rule reads; `process.env` in every caller but the tests. */
 export type Env = Record<string, string | undefined>;
 
-// The frontend's verdict on its notification hook, written once per real
-// start, so the newest one dates the running frontend.
-const HOOK = ['hook installed', 'hook failed', 'g_PopupManager never appeared'];
-
-// The startup-phase lines every producer writes: the frontend's hook verdict
-// and steam:// registration, and the backend's verdict on the delivery helper
-// it materializes at load. Each helper alternative quotes its producer rather
-// than matching the bare word, so the per-click `focus: helper failed:` line
-// tools/notify-action.ps1 writes stays in the notification section where it
-// belongs.
-const STARTUP = [
-	...HOOK,
-	'helper: ', // the installed path
-	'helper install FAILED',
-	'helper unavailable: ', // the host lacks a delivery tool
-	'helper -Setup could not run',
-	'CreateProcessW failed for the Windows helper',
-	'notifications will not be delivered', // the macOS verdict
-	'steam-url: registered',
-];
-
-// What one notification did, from the frontend's read of Steam's toast to the
-// platform's answer: the delivery path, the click path, and every way either
-// end reports a notification it could not deliver.
-const NOTIFICATION = [
-	'from-toast ',
-	'toast .* -> ',
-	'left open: ',
-	'could not dismiss ',
-	'dev-fire',
-	'replay: candidates',
-	'replay: invoke',
-	'click-bridge',
-	'steam-url: click',
-	'steam-url: ignored',
-	'focus:',
-	'notification dropped',
-	'toast delivery failed:',
-	'notification platform unavailable',
-	'delivery suppressed during platform back-off',
-];
-
-/**
- * The alternatives LOG is built from, one per producer line. Every entry is
- * text a producer writes verbatim, except `toast .* -> `, whose `.*` stands
- * for the toast name: tools/snn.test.ts reads the producers and fails when an
- * entry no longer occurs in any of them, so a renamed prefix breaks the
- * suite instead of blinding tools/capture.
- */
-export const LOG_PREFIXES = {
-	hook: HOOK,
-	startup: STARTUP,
-	notification: NOTIFICATION,
-} as const;
-
-/**
- * The prefixes the tools read. frontend/log.ts owns the vocabulary and these
- * patterns mirror it, with the lines backend/main.lua and
- * tools/notify-action.ps1 write on the same surfaces. Case-sensitive
- * throughout: a renamed prefix must read as "nothing logged", never as a
- * stale answer.
- */
-export const LOG = {
-	hook: new RegExp(HOOK.join('|')),
-	startup: new RegExp(STARTUP.join('|')),
-	notification: new RegExp(NOTIFICATION.join('|')),
-} as const;
+export { LOG, LOG_PREFIXES } from '../../frontend/logvocab';
 
 /**
  * An XDG base directory, honouring the spec's rule that a variable set to the
