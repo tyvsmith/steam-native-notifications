@@ -1,10 +1,9 @@
 #!/usr/bin/env bun
 // Fire a test notification through Steam's own toast pipeline, and drive the
-// plugin's dev diagnostics. Shared dispatch selects the host; developer
-// commands require devFire. The fixed sample does not.
-// Common options: --host auto|millennium|standalone --json.
+// plugin's dev diagnostics. Developer commands require devFire
+// (tools/config set devFire true); the fixed sample does not.
+// Options: --json prints one JSON object.
 //   tools/fire --sample                     fixed sample, no developer opt-in
-// Equivalent packaged commands: snn sample; snn dev fire <arguments>.
 //
 // Client toasts (Steam's own NotificationStore Test* methods; args are JSON --
 // bare numbers and null pass through, quote strings):

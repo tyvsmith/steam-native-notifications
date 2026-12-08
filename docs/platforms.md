@@ -8,13 +8,12 @@ and a status: **verified** against a primary source (its own docs or code),
 or **unverified**. Earlier Linux and Windows activation paths ran natively and
 in a Windows 11 VM. The unified URL path ran on native Linux and in the Windows
 VM; Quattro history clicks worked with Linux Steam running and fully stopped.
-Later standalone VM validation covers pointer clicks, main-window restoration
-and reboot startup. Native hardware reports cover both hosts on an older build;
-see [the report](https://github.com/tyvsmith/steam-native-notifications/issues/30#issuecomment-6400560565)
-and [Windows candidate evidence](windows-standalone.md). Earlier native Millennium
-UI-click measurements remain in [PR #10](https://github.com/tyvsmith/steam-native-notifications/pull/10);
-they predate the current candidate. Final-candidate human clicks and physical
-fullscreen acceptance remain open. macOS has not run.
+Native Millennium UI-click measurements remain in
+[PR #10](https://github.com/tyvsmith/steam-native-notifications/pull/10); they
+predate the current candidate. Windows evidence from the retired standalone host
+covers the shared delivery helper only (see "Shared helper evidence" below).
+Final-candidate human clicks and physical fullscreen acceptance remain open.
+macOS has not run.
 
 ## 64-bit client (RT3)
 
@@ -45,19 +44,36 @@ start. A live banner that outlives Steam's exit remains unverified. The
 third-party `jankeesvw.notification-center` archive drops non-http(s) argv by
 design, so its history rows cannot open Steam.
 
-Native Linux x64 also has a supported Bun host without Millennium. Windows x64
-standalone support is experimental; see [Windows evidence](windows-standalone.md).
-Both hosts share
-capture, presentation, text, replay and routing code. Its Steam settings panel,
-private control socket and systemd lifecycle are host-specific.
-The installed candidate has matching daemon/frontend identities and verified
-settings persistence, visible synthetic banners, and a banner pointer click
-with the destination and Steam focus observed. Stored-argv history activation
-after Steam restart reached the durable fallback; a history pointer click,
-in-game delivery and login recovery remain unverified.
-See [current validation](experiments/rt3-validation.md) and
-[package instructions](standalone-release.md). The matrix below describes the
-Millennium host; it does not imply standalone support on other platforms.
+### Millennium settings refresh
+
+`tools/config` writes each key with `plugin.config.set`, reads the store back,
+then sends one reload request through the push control channel. A saved value
+and a confirmed live reload are separate outcomes: an old or unavailable
+frontend reports an unconfirmed reload, not a failed save. Startup loads and
+panel writes are unchanged, and no idle settings poll runs. Offline tests cover
+idle ticks, explicit reload, failure, expiry and the CLI acknowledgement.
+
+### Millennium 3.6.1 candidate, 2026-10-17
+
+Installed `.star` on Millennium 3.6.1, native Linux RT3 on Hyprland:
+
+- fixed a live failure: 32-bit Lua JSON decoding truncated command deadlines;
+  decimal-string deadlines now survive the backend
+- confirmed a matching backend/frontend build, installed hook and responsive control
+- verified CLI settings refresh, developer gating, and the sample with developer commands off
+- checked desktop routing through CLI changes (master off, both outputs off,
+  Steam only, OS only); observed friend-online and Aircar OS banners with artwork
+- invoked the retained Aircar action; exact replay ran without a throw
+- the shared In game / On desktop dropdown panel passed all four choices in
+  both contexts, master-switch disabling, and narrow and wide layouts; the
+  owner accepted it
+
+Three interim debug launches crashed during shutdown (SIGABRT/SIGSEGV in the
+`threaded-ml` audio thread while Millennium's lifecycle destructor ran). The
+stacks do not establish plugin causation; clean shutdown remains unverified in
+[#59](https://github.com/tyvsmith/steam-native-notifications/issues/59). Panel
+pointer interaction, in-game routing, physical history clicks, logout/login and
+Windows were not tested in this pass.
 
 ## Matrix
 
@@ -66,7 +82,7 @@ Millennium host; it does not imply standalone support on other platforms.
 | Linux, native Steam (64-bit client) | **shipped**, through the host relay above; Quattro history clicks observed with Steam running and fully stopped; user-reported Quickshell live-banner and restart-survival clicks on 2026-09-10; final-candidate gameplay/session acceptance open | `notify-send` to the FreeDesktop daemon | live `default` action launches the canonical Steam URL; Quickshell persists the fixed argv for exact replay or durable fallback |
 | Linux, Flatpak Steam | paths ready; the host is unsupported by Millennium | same helper; inside the sandbox libnotify routes through the notification portal (plan) | canonical URL; portal action semantics unverified |
 | macOS | backend paths ready; delivery refused, loudly | terminal-notifier `-execute` (plan) | `-execute` opens the canonical Steam URL (plan) |
-| Windows | **shipped**, EXPERIMENTAL; canonical activation and fallback observed; standalone VM pointer activation/main-window restoration and older-build hardware checks recorded; human clicks and final-candidate physical fullscreen acceptance open | WinRT toast via notify-action.ps1 (Windows PowerShell 5.1, no vendored binary): branding, artwork, re-encode | canonical notification URL; exact replay or durable live-focus fallback, then one-shot route-aware focus |
+| Windows | **shipped**, EXPERIMENTAL; canonical activation and fallback observed through protocol invocation; Millennium-host human clicks and physical fullscreen acceptance open | WinRT toast via notify-action.ps1 (Windows PowerShell 5.1, no vendored binary): branding, artwork, re-encode | canonical notification URL; exact replay or durable live-focus fallback, then one-shot route-aware focus |
 
 Refused (macOS today) means: the backend loads, logs `desktop delivery is
 not implemented on <platform>` at load and `unsupported platform: <platform>
@@ -101,7 +117,7 @@ in one directory per platform.
 | helper | `tools/notify-action` (POSIX sh, notify-send) | same, through the portal | Darwin branch of the same sh, terminal-notifier (plan) | `tools/notify-action.ps1` (WinRT toast), no vendored binary |
 | desktop entry / app identity | `steam` | `com.valvesoftware.Steam` | the sending bundle's identity | registry-only AUMID under HKCU, icon extracted from the user's steam.exe |
 | log | `<runtime>/plugin.log`; Millennium's loader lines in `~/.steam/steam/logs/console-linux.txt` | `<runtime>/plugin.log` in the per-app cache | `<runtime>/plugin.log` | `<runtime>\plugin.log` |
-| dev tools | `tools/fire`, `tools/capture`, `tools/mep` (bun scripts, `tools/lib/snn.ts` holds the paths) | need a `--flatpak` path switch (plan) | the same files under `bun`; they resolve the macOS plugin and runtime paths themselves, unrun (delivery is refused there) | the same files under `bun`; `tools/capture` also reads the notification database for the delivered XML |
+| dev tools | `tools/fire`, `tools/capture`, `tools/config`, `tools/mep` (bun scripts, `tools/lib/snn.ts` holds the paths) | need a `--flatpak` path switch (plan) | the same files under `bun`; they resolve the macOS plugin and runtime paths themselves, unrun (delivery is refused there) | the same files under `bun`; `tools/capture` also reads the notification database for the delivered XML |
 
 Files in the runtime directory: `plugin.log` (truncated at each backend
 load; the helper appends its refusals there), the materialized helper
@@ -663,6 +679,24 @@ unverified. Direct `SetForegroundWindow`, delayed retries,
 in the VM. See Microsoft's
 [SetForegroundWindow restrictions](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow).
 
+### Shared helper evidence (retired standalone host)
+
+These results came from the standalone host, removed in favour of Millennium.
+They exercise `tools/notify-action.ps1`, which Millennium also runs, but they
+are not Millennium-host evidence:
+
+- Windows 11 VM, 2026-10-17: an OS banner with avatar; Windows history stored
+  the canonical Steam URI; programmatic activation replayed the captured
+  handler without throwing
+- final VM package, standard user with UAC: panel suppression, General
+  delivery and a Notification Center pointer click; handler replay ran and the
+  main Steam window restored
+- the [hardware report](https://github.com/tyvsmith/steam-native-notifications/issues/30#issuecomment-6400560565)
+  covered both hosts on the older `91bd504` build with synthetic clicks
+
+In that VM, Millennium's Windows loader removed Steam's remote-debugging
+marker (`.cef-enable-remote-debugging`) and used a pipe instead of a CDP port.
+
 ### Why Steam's URI scheme
 
 Protocol activation is the documented path for unpackaged toast senders and
@@ -678,14 +712,15 @@ The private scheme and JScript handler were removed.
 
 ### Windows foreground probe (2026-10-17)
 
-Both hosts call `tools/game-focus.ps1` on demand. The helper checks foreground
+The backend calls `tools/game-focus.ps1` on demand. The helper checks foreground
 HWND/PID, process creation times, executable paths, and the selected Steam
 installation's live process tree. Conflicting ownership or a changed snapshot
-returns `unknown`, preserving Steam's selection. Each host stops the helper
+returns `unknown`, preserving Steam's selection. The backend stops the helper
 after two seconds; no idle polling is added.
 
 The Windows 11 VM used Steam's existing Character Map shortcut, app ID
-`2190059198`. Installed standalone and Millennium diagnostics returned:
+`2190059198`. Diagnostics returned (under both the Millennium host and the
+since-retired standalone host):
 
 | State | Verdict |
 |---|---|
@@ -704,8 +739,7 @@ Five fresh PowerShell processes measured 863–927 ms with the Steam-launched
 fullscreen app active, below the two-second cutoff. These VM measurements do
 not guarantee timing on other hardware or with larger Steam logs.
 
-Use `snn dev fire --host-focus APPID` or `tools/fire --host-focus APPID` with
-developer commands enabled. A verdict measures ownership, not notification
+Use `tools/fire --host-focus APPID` with developer commands enabled. A verdict measures ownership, not notification
 delivery or overlay navigation. The VM app has no hooked GPU overlay;
 exclusive fullscreen, real-game alt-tab/history routing, and reproduction of
 Steam's historical stale-focus signal remain hardware checks.

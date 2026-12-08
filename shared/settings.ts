@@ -8,7 +8,7 @@ export const SETTINGS_SCHEMA = {
     showSteamOutsideGame: { type: 'boolean', default: false, label: 'Show Steam notifications outside a game', description: '', group: 'outside', platforms: all, developer: false, visible: true },
     notificationCenterOnlyInGame: { type: 'boolean', default: false, label: 'Save to Notification Center only while in a game', description: '', group: 'inside', platforms: ['windows'], developer: false, visible: true },
     notificationCenterOnlyOutsideGame: { type: 'boolean', default: false, label: 'Save to Notification Center only outside a game', description: '', group: 'outside', platforms: ['windows'], developer: false, visible: true },
-    devFire: { type: 'boolean', default: false, label: 'Developer: accept test commands', description: "Allow snn dev fire and the repository tools/fire command to send synthesized notifications through Steam.", group: 'developer', platforms: all, developer: true, visible: true },
+    devFire: { type: 'boolean', default: false, label: 'Developer: accept test commands', description: "Allow the repository's tools/fire command to send synthesized notifications through Steam.", group: 'developer', platforms: all, developer: true, visible: true },
     verboseDiagnostics: { type: 'boolean', default: false, label: 'Verbose diagnostics', description: 'Include private notification content in diagnostic logs.', group: 'developer', platforms: all, developer: true, visible: false },
     devMode: { type: 'boolean', default: false, label: 'Show developer options', description: 'Enable developer controls explicitly.', group: 'developer', platforms: all, developer: true, visible: false },
 } as const;

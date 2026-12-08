@@ -9,10 +9,8 @@ import { BUILD_IDENTITY } from '../shared/host';
 test('readiness requires a matching protocol, hook and live control', () => {
     const good = { frontendBuild: BUILD_IDENTITY, hook: 'installed', control: true };
     expect(millenniumReadiness(good).state).toBe('ready');
-    // A store-built or older dev .star carries a different (or no) build id and still speaks the protocol.
-    for (const frontendBuild of [{ ...BUILD_IDENTITY, buildId: null }, { ...BUILD_IDENTITY, buildId: 'old' }]) {
-        expect(millenniumReadiness({ ...good, frontendBuild }).state).toBe('ready');
-    }
+    // A store-built or older dev .star reports another version and still speaks the protocol.
+    expect(millenniumReadiness({ ...good, frontendBuild: { ...BUILD_IDENTITY, version: '0.0.1' } }).state).toBe('ready');
     for (const change of [{ frontendBuild: null }, { frontendBuild: { ...BUILD_IDENTITY, protocolVersion: 99 } }, { hook: 'failed' }, { control: false }]) {
         expect(millenniumReadiness({ ...good, ...change }).capabilities.sample).toBe(false);
     }

@@ -3,10 +3,10 @@ name: diagnose-delivery
 description: Use for missing desktop notifications, wrong artwork, mangled bodies, or clicks that fail or navigate incorrectly
 ---
 
-Walk capture, dispatch, helper, daemon and activation in order. Select the host
-explicitly with `tools/capture --host millennium` or `--host standalone`.
-Confirm installed, daemon/backend and frontend freshness before diagnosing.
-Standalone status also reports hook, panel and command readiness.
+Walk capture, dispatch, helper, daemon and activation in order. Run
+`tools/capture` first: confirm the installed `.star`, backend and frontend
+freshness before diagnosing. `tools/capture --json` adds hook and command
+readiness.
 
 ## Capture and delivery
 
@@ -19,9 +19,9 @@ Standalone status also reports hook, panel and command readiness.
   neither proves a visible banner
 - never stringify arbitrary notification objects without `safeJson`
 
-Millennium logs to `~/.cache/steam-native-notifications/plugin.log`;
-standalone uses `$XDG_STATE_HOME/steam-native-notifications/standalone.log`
-(default `~/.local/state`). Logs contain private notification content.
+The plugin logs to `~/.cache/steam-native-notifications/plugin.log`. Logs
+contain private notification content once `verboseDiagnostics` is on
+(`tools/config set verboseDiagnostics true`).
 
 ## Helper seams
 

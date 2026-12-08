@@ -1,77 +1,7 @@
 # Install Steam Native Notifications
 
-Use one integration at a time. Both provide the same notification settings;
-standalone adds them to Steam's Notifications page, while Millennium provides
-a plugin settings panel.
-
-## Standalone (Linux)
-
-For native Linux x64 Steam's 64-bit client (RT3), without Millennium. Requires
-[Bun](https://bun.com) 1.4.3 or newer, a graphical desktop with a systemd user
-session, `notify-send`, `gdbus` and `curl`. LuaJIT and libwayland-client enable
-focus discovery; without them, some click destinations may be unavailable.
-Windows x64 has an [experimental install](windows-standalone.md).
-macOS and Flatpak standalone installations are unsupported.
-
-### Install
-
-Download the [rolling pre-release](https://github.com/tyvsmith/steam-native-notifications/releases/tag/latest)
-package and checksum, then install from a graphical terminal:
-
-```sh
-snn_release=https://github.com/tyvsmith/steam-native-notifications/releases/download/latest
-curl -fLO "$snn_release/steam-native-notifications.tgz" &&
-curl -fLO "$snn_release/steam-native-notifications.tgz.sha256" &&
-sha256sum --check steam-native-notifications.tgz.sha256 &&
-bun add --global --force --trust "$PWD/steam-native-notifications.tgz"
-```
-
-If the checksum differs, download both files again: the rolling release may have
-changed between downloads. Do not install a package that fails verification.
-
-The trusted install hook sets up the background service. If it cannot complete,
-run `snn setup` from the desktop session. Use `snn setup --steam-dir /absolute/path/to/Steam`
-if multiple Steam installations are found. Setup does not install missing OS
-utilities or restart Steam.
-
-Fully exit and reopen Steam, then run:
-
-```sh
-snn doctor
-```
-
-Open **Steam Settings → Notifications → Steam Native Notifications** and select
-**Send test notification**. On Steam Beta builds where the panel is unavailable,
-run `snn --host standalone sample` once the standalone host is ready. Check
-notification history if Do Not Disturb suppresses the banner.
-
-Setup enables Steam's local CEF debugging endpoint to load the integration.
-Keep it local: debugging access can control the logged-in Steam client.
-See [connection details](experiments/rt3-standalone.md#steam-connection).
-
-### Update
-
-Repeat the download and install commands above, then fully restart Steam.
-`--force` reinstalls rolling builds even when their package version is unchanged.
-Preferences are preserved. Setup also preserves a stopped or disabled service;
-check `snn status --json` if the integration does not return.
-
-### Remove
-
-1. In the Steam notification settings, select **Remove OS notification integration**
-   and confirm. If Steam is unavailable, run `snn teardown` instead
-2. Remove the package:
-
-   ```sh
-   bun remove --global @tyvsmith/steam-native-notifications
-   ```
-
-3. Restart Steam to finish unloading the integration
-
-Removal immediately restores Steam's notification behavior. Preferences, logs,
-cached artwork and the shared CEF debugging marker are kept. Bun's uninstall
-hook is not reliable; removing only the package leaves integration entries behind.
-See [cleanup details](standalone-release.md#remove).
+Steam Native Notifications is a Millennium plugin with a settings panel under
+**Steam menu → Millennium → Plugins**.
 
 ## Millennium plugin
 
@@ -123,26 +53,66 @@ bun run build
 ```
 
 **Building installs the plugin** into Millennium's plugins directory. Fully
-restart Steam afterward. For development and validation without changing the live installation, see
-[the standalone development guide](experiments/rt3-standalone.md#validation).
+restart Steam afterward. To pack without changing the live installation, run
+`./node_modules/.bin/starlight pack -o dist`.
+
+## Migrating from standalone
+
+The standalone Bun host is retired. Remove it before enabling the plugin;
+running both delivers every notification twice.
+
+1. Stop and unregister the standalone service:
+
+   ```sh
+   snn teardown
+   ```
+
+   On Windows without the `snn` command, run this in Windows PowerShell instead:
+
+   ```powershell
+   Get-ScheduledTask -TaskName 'Steam Native Notifications-*' | ForEach-Object {
+     Stop-ScheduledTask -InputObject $_; Unregister-ScheduledTask -InputObject $_ -Confirm:$false }
+   ```
+
+2. Remove the package:
+
+   ```sh
+   bun remove --global @tyvsmith/steam-native-notifications
+   ```
+
+3. Only after the service has stopped, delete `.cef-enable-remote-debugging`
+   from the Steam root (`~/.steam/steam` on Linux, usually
+   `C:\Program Files (x86)\Steam` on Windows). Standalone created this marker,
+   and it exposes Steam's unauthenticated DevTools endpoint on 127.0.0.1:8080:
+   any local process can control the logged-in client. A running standalone
+   daemon recreates the file when it is deleted
+4. Delete the standalone settings and state:
+
+   ```sh
+   rm -f ~/.config/steam-native-notifications/standalone.json*
+   rm -rf ~/.local/state/steam-native-notifications/standalone*
+   ```
+
+   On Windows these are `standalone.json*` and `standalone*` under
+   `%LOCALAPPDATA%\steam-native-notifications\`
+5. Fully exit and reopen Steam
+6. [Install](#install) and enable the Millennium plugin. Preferences do not
+   carry over; set them again in the plugin panel
 
 ## Troubleshoot
 
 - **No system notification:** check the master switch, selected delivery option,
   Steam's own notification settings and your OS notification history/Do Not Disturb
-- **Standalone panel missing or stale after an update:** fully restart Steam, then
-  run `snn --host standalone doctor` and `snn --host standalone status --json`
 - **Millennium panel missing or stale:** confirm the plugin is enabled and fully
   restart Steam. From a checkout with Bun installed, run `bun tools/capture`
 - **Clicks differ after Steam restarts:** only supported destinations have a
   durable fallback; see [notification types](notification-types.md)
-- **Switching versions:** remove the standalone integration before enabling
-  Millennium, or disable Millennium's plugin and restart Steam before standalone setup
+- **Every notification arrives twice:** the retired standalone host is still
+  running; follow [Migrating from standalone](#migrating-from-standalone)
 
 For a bug report, include your OS, Steam client/runtime, integration version and
-whether the test button delivered a notification. Standalone logs are normally at
-`~/.local/state/steam-native-notifications/standalone.log`; Millennium logs are at
+whether the test button delivered a notification. Logs are at
 `~/.cache/steam-native-notifications/plugin.log` on Linux and
 `%LOCALAPPDATA%\steam-native-notifications\plugin.log` on Windows. XDG overrides apply
 on Linux. Inspect logs before sharing; earlier verbose sessions may contain
-notification text or account identifiers. See [diagnostic commands](standalone-release.md#settings-and-diagnostics).
+notification text or account identifiers.

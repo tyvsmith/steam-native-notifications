@@ -13,7 +13,7 @@ toggle mechanics are in the `live-verify` skill.
 ## 1. Did the hook attach?
 
 ```sh
-tools/capture --host millennium # use --host standalone for RT3 without Millennium
+tools/capture
 ```
 
 - Section 1 must say `current.` before anything else is trusted.

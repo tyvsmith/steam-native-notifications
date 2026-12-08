@@ -19,11 +19,6 @@
     "typecheck": "tsc --noEmit",
     "prepare": "starlight lsp",
     "test": "bun tools/test.ts",
-    "build:standalone": "bun tools/gen-proto.mjs && bun standalone/build.ts && tsc --noEmit",
-    "start:standalone": "bun standalone/daemon.ts",
-    "test:standalone": "bun test standalone/*.test.ts && bun test ./standalone/client.contract-test.ts",
-    "snn": "bun standalone/cli.ts",
-    "build:release": "bun run build:standalone && bun tools/build-release.ts",
     "test:shared": "bun tools/test.ts shared",
     "test:linux": "bun tools/test.ts linux",
     "test:windows": "bun tools/test.ts windows"

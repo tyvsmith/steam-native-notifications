@@ -3,14 +3,14 @@ const bun = process.execPath;
 const shared = [
     [bun, 'tools/test-routes'],
     [bun, 'tools/test-frontend'],
-    [bun, 'test', 'tools/load-frontend.test.ts', 'tools/diagnostics.test.ts', 'tools/cli-options.test.ts',
+    [bun, 'test', 'tools/load-frontend.test.ts', 'tools/diagnostics.test.ts',
         'tools/millennium-control.test.ts', 'tools/millennium-diagnostics.test.ts', 'tools/click-dispatch.test.ts',
         'tools/chatfocus.test.ts', 'tools/devtools.test.ts', 'tools/windows-host-focus.test.ts', 'tools/mep.test.ts', 'tools/snn.test.ts',
         'tools/toastdb.test.ts', 'tools/capture.test.ts'],
     [bun, 'test', 'shared/diagnostics.test.ts', 'shared/contracts.test.ts', 'shared/settings-policy.test.ts',
         'shared/settings-actions.test.ts', 'shared/command-result.test.ts'],
     // These suites install module mocks; retain their separate processes.
-    ...['settings-panel', 'presentation', 'platform'].map(name => [bun, 'test', `tools/${name}.test.ts`]),
+    ...['settings-panel', 'presentation', 'platform', 'host-client'].map(name => [bun, 'test', `tools/${name}.test.ts`]),
 ];
 const linux = [
     ['lua5.4', 'tools/test-backend'],

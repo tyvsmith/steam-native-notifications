@@ -1,22 +1,22 @@
 name: Build
 
-# Typecheck, test, pack and validate the plugin. Called by ci.yml and
-# release.yml; never triggered on its own.
+# Pack the bare checkout as the plugin store does, then typecheck, test and
+# confirm no step wrote a tracked file. Called by ci.yml and release.yml;
+# never triggered on its own.
 on:
   workflow_call:
     inputs:
       upload:
-        description: Upload the plugin and Bun package as run artifacts
+        description: Upload the packed .star as a run artifact
         type: boolean
         default: false
       millennium_release:
-        description: Build and upload the Millennium release asset only
+        description: Upload the packed .star for a numbered release
         type: boolean
         default: false
 
 jobs:
   build:
-    if: ${{ !inputs.millennium_release }}
     runs-on: ubuntu-22.04
     # The job runs repository scripts (bun install, bun run test); keep the
     # token they can reach read-only regardless of the caller's grant.
@@ -24,6 +24,40 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v5
+
+      # The plugin store packs a bare checkout: no install, no build, the latest
+      # Starlight in our range, then starlight pack --release --source-commit
+      # (SteamClientHomebrew/PluginDatabase scripts/build/prepare-dist.sh).
+      # Packing before bun install proves the bundle imports only committed files.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install Starlight as the store does
+        run: npm install -g "@steambrew/starlight@$(node -p "require('./package.json').devDependencies['@steambrew/starlight']")"
+      - name: Pack the bare checkout
+        run: |
+          mkdir -p dist
+          starlight pack -o dist --release --source-commit "$(git rev-parse HEAD)"
+
+      # A green pack still proves nothing about the running client (see
+      # AGENTS.md), but a red one blocks a broken bundle.
+      - name: Verify the release pack and its source
+        run: |
+          star=dist/me.tysmith.steam-native-notifications.star
+          test -f "$star" || { echo "no .star produced"; exit 1; }
+          # The healthy bundle is ~44KB; a near-empty pack means the frontend
+          # or an asset silently fell out of the bundle.
+          test "$(stat -c%s "$star")" -gt 20000 || { echo ".star suspiciously small"; exit 1; }
+          head -c 16 "$star" | grep -aq MILLENNIUM || { echo "no MILLENNIUM shim header"; exit 1; }
+          # Parses the header and checks every section's CRC32.
+          starlight verify "$star"
+          starlight -i "$star" -q metadata | node -e '
+            const assert = require("node:assert/strict");
+            const metadata = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            assert.equal(metadata.version, require("./package.json").version);
+            assert.equal(metadata.sourceCommit, process.argv[1]);
+          ' "$(git rev-parse HEAD)"
+
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3
@@ -38,33 +72,7 @@ jobs:
       # Lua backend + notify-action seams (notify-send/gdbus shimmed), and
       # the frontend's toast decode + click chooser, compiled offline.
       - run: bun run test
-      - run: bun test tools/publication-policy.test.ts tools/release-notes.test.ts tools/verify-release-source.test.ts
-      - run: bun run build:standalone
-      - run: bun run test:standalone
-      # Validate the exact Bun package users install, without embedding a runtime.
-      - run: bun tools/build-release.ts
-      - run: bun tools/test-packaged.ts
-
-      # -o overrides millennium.toml's output_path=auto, which would install
-      # into $HOME/.local/share/millennium/plugins; the file is <dir>/<id>.star
-      # and starlight does not create <dir>.
-      - name: Pack
-        run: mkdir -p dist && ./node_modules/.bin/starlight pack -o dist
-
-      # A green pack still proves nothing about the running client (see
-      # AGENTS.md), but a red one blocks a broken bundle.
-      - name: Validate the .star
-        run: |
-          star=dist/me.tysmith.steam-native-notifications.star
-          test -f "$star" || { echo "no .star produced"; exit 1; }
-          size=$(stat -c%s "$star")
-          echo "packed: $star ($size bytes)"
-          # The healthy bundle is ~44KB; a near-empty pack means the frontend
-          # or an asset silently fell out of the bundle.
-          test "$size" -gt 20000 || { echo ".star suspiciously small"; exit 1; }
-          head -c 16 "$star" | grep -aq MILLENNIUM || { echo "no MILLENNIUM shim header"; exit 1; }
-          # Parses the header and checks every section's CRC32.
-          ./node_modules/.bin/starlight verify "$star"
+      - run: bun test tools/publication-policy.test.ts tools/release-notes.test.ts
 
       # No build step may write a tracked file.
       - name: Builds leave the checkout clean
@@ -75,51 +83,7 @@ jobs:
           fi
 
       # archive: false keeps the artifact a bare .star, installable as downloaded.
-      - if: inputs.upload
-        uses: actions/upload-artifact@v7
-        with:
-          path: dist/me.tysmith.steam-native-notifications.star
-          archive: false
-          if-no-files-found: error
-
-      - if: inputs.upload
-        uses: actions/upload-artifact@v7
-        with:
-          name: standalone-bun-package
-          path: |
-            dist/releases/*.tgz
-            dist/releases/*.tgz.sha256
-          if-no-files-found: error
-
-  # The plugin store packs a bare checkout: no install, no build, the latest
-  # Starlight in our range, then starlight pack --release --source-commit
-  # (SteamClientHomebrew/PluginDatabase scripts/build/prepare-dist.sh).
-  store-pack:
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-      - name: Install Starlight as the store does
-        run: npm install -g "@steambrew/starlight@$(node -p "require('./package.json').devDependencies['@steambrew/starlight']")"
-      - name: Pack the bare checkout
-        run: |
-          mkdir -p dist
-          starlight pack -o dist --release --source-commit "$(git rev-parse HEAD)"
-      - name: Verify the release pack and its source
-        run: |
-          star=dist/me.tysmith.steam-native-notifications.star
-          starlight verify "$star"
-          starlight -i "$star" -q metadata | node -e '
-            const assert = require("node:assert/strict");
-            const metadata = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-            assert.equal(metadata.version, require("./package.json").version);
-            assert.equal(metadata.sourceCommit, process.argv[1]);
-          ' "$(git rev-parse HEAD)"
-      - if: ${{ inputs.millennium_release }}
+      - if: ${{ inputs.upload || inputs.millennium_release }}
         uses: actions/upload-artifact@v7
         with:
           path: dist/me.tysmith.steam-native-notifications.star

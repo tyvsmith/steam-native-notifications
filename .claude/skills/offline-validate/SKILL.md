@@ -6,10 +6,18 @@ description: The no-Steam validation gate — typecheck, build, backend and fron
 All commands run from the repo root. Generate current assets, typecheck, test and pack without installation.
 
 ```sh
-bun run build:standalone # generate identity/schema, typecheck and build in dist
+bun run gen          # regenerate the notification schema
+bun run typecheck
 bun run test
-bun run test:standalone
-bunx starlight pack -o dist # pack Millennium without changing the live plugin
+mkdir -p dist && ./node_modules/.bin/starlight pack -o dist  # pack without changing the live plugin
+```
+
+CI also packs a bare checkout with `--release --source-commit` before
+installing anything; a clean clone reproduces it:
+
+```sh
+sl=$PWD/node_modules/.bin/starlight d=$(mktemp -d) && git clone -q . "$d" &&
+  (cd "$d" && mkdir dist && "$sl" pack -o dist --release --source-commit "$(git rev-parse HEAD)" && "$sl" verify dist/*.star)
 ```
 
 ## What each proves, and what it does not

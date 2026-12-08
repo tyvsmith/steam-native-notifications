@@ -43,12 +43,11 @@ Quattro history. Other FreeDesktop daemons do not promise a reboot-durable
 executable action. Windows stores the same URL in the WinRT toast. Linux
 validated stored-argv replay and Achievement fallback after restart/cold start.
 The user reported Quickshell live-banner and restart-survival clicks on
-2026-09-10; shell/login and host-reboot acceptance remain open. Windows hardware
-results in issue #30 cover both hosts, gameplay and synthetic clicks on an older
-build. PR #54 adds standalone VM checks for standard-user setup, reboot startup,
-Notification Center pointer clicks and main-window restoration. Human clicks
-and final-candidate physical fullscreen acceptance remain open. See
-`docs/platforms.md` and `docs/windows-standalone.md` for build-specific limits.
+2026-09-10; shell/login and host-reboot acceptance remain open. Windows
+evidence under Millennium is protocol invocation in one VM; human clicks and
+physical fullscreen acceptance remain open. Pointer-click results from the
+retired standalone host exercise the shared helper only. See
+`docs/platforms.md` for build-specific limits.
 
 ## Commands
 
@@ -58,11 +57,10 @@ bun run typecheck      # tsc --noEmit on its own
 bun run test           # backend, routes, toast decode, chooser, click dispatch
 tools/capture          # is the running .star current, did the hook attach,
                        # what did the last notifications carry
+tools/config set devMode true # show the developer toggles in the panel
+tools/config set devFire true # let tools/fire drive Steam
 tools/fire TestFriendOnline   # push a real test toast through Steam's pipeline
-                              # (needs the devFire toggle; the developer toggles
-                              #  only appear in the panel with devMode set in
-                              #  Millennium's config store -- seed it via
-                              #  tools/mep or the config file, see live-verify)
+                              # (needs the devFire toggle)
 tools/fire --server 3 '{...}' # inject a server rollup through OnServerNotification
 tools/mep --methods    # talk to Millennium's external protocol (dev only)
 tools/fire --replay inspect   # dump the stashed handler candidates
@@ -70,7 +68,7 @@ tools/fire --replay invoke    # invoke the latest stashed handler (no click)
 tools/notify-action --resolve-icon <url>
 ```
 
-The three dev tools are bun scripts (`#!/usr/bin/env bun`, no extension) and
+The four dev tools (`fire`, `capture`, `config`, `mep`) are bun scripts (`#!/usr/bin/env bun`, no extension) and
 run on every platform from the same files; on Windows prefix them with
 `bun` (`bun tools/fire TestFriendOnline`). Each entrypoint holds only its
 usage header (printed by `usageFromHeader`) and imports its body from
@@ -154,7 +152,7 @@ what provably starts with a quote (clickbridge.ts).
 `usePluginConfig`; the `settings()` snapshot loads via `pluginConfig.getAll`
 and stays current through `subscribePluginConfig`. Missing values use defaults;
 obsolete development settings are ignored. A write from any source (panel, backend,
-`tools/mep`) reaches a running frontend without a restart.
+`tools/config`, `tools/mep`) reaches a running frontend without a restart.
 
 **Presentation is independent per capture surface.** OS delivery defaults on
 for desktop and game contexts; Steam visibility defaults off on desktop and
@@ -246,6 +244,8 @@ tools/lib/snn.ts          the dev tools' shared paths per platform and the log
                           vocabulary; mirrors backend/main.lua and frontend/log.ts
 tools/lib/capture.ts      tools/capture's staleness verdict and newest-source rule
 tools/lib/devtools.ts     tools/fire's argument grammar
+tools/lib/host-client.ts  status, settings, sample and fire through Millennium
+                          (tools/fire, tools/capture, tools/config)
 tools/lib/toastdb.ts      what Windows recorded: the notification database and
                           the toast-XML reader
 tools/lib/mep.ts          Millennium's external protocol: socket, framing, one
@@ -254,16 +254,3 @@ tools/lib/msgpack.ts      the msgpack codec MEP speaks, exact integers
 tools/lib/json.ts         JSON with exact integers past 2^53
 frontend/steamurl.ts      register and validate the canonical Steam URL
 ```
-
-## Experimental standalone host
-
-`standalone/` hosts the shared frontend over loopback CEF CDP on native Linux
-RT3 (`steamrt64` / `steamrt3c`), without Millennium. Millennium 3.6.3 also
-runs there, with its backend inside pressure-vessel; `tools/notify-action`
-relays itself to the host (`docs/platforms.md`). See
-`docs/experiments/rt3-standalone.md` for setup, settings, and pending live checks.
-`bun run build:standalone` builds in the checkout without installing anything;
-`bun run test:standalone` uses isolated sockets and browser fixtures. Build
-standalone before running its tests. Keep the normal Millennium tests and pack
-checks; redirect `starlight pack -o dist` to avoid changing the live plugin.
-Never treat fixture injection as proof of live RT3 support.

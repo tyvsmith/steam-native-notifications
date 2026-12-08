@@ -1,16 +1,6 @@
-import type { HostSelection } from './host-client';
-export function parseCommonOptions(argv: string[]) {
-    let host: HostSelection = 'auto'; let hostExplicit = false; let json = false;
-    const args: string[] = [];
-    for (let i = 0; i < argv.length; i++) {
-        if (argv[i] === '--host') {
-            const value = argv[++i];
-            if (!['auto', 'standalone', 'millennium'].includes(value ?? '')) throw new Error('--host must be auto, standalone or millennium');
-            host = value as HostSelection; hostExplicit = true;
-        } else if (argv[i] === '--json') json = true;
-        else args.push(argv[i]!);
-    }
-    return { host, hostExplicit, json, args };
+/** One result shape for the dev tools: JSON with --json, indented text otherwise. */
+export function takeJsonFlag(argv: string[]): { json: boolean; args: string[] } {
+    return { json: argv.includes('--json'), args: argv.filter(arg => arg !== '--json') };
 }
 export function printResult(value: unknown, json: boolean): void {
     if (json) { console.log(JSON.stringify(value)); return; }

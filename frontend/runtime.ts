@@ -1,6 +1,5 @@
 import { toastDismissal } from './dismiss';
 import { hostMethod } from './host';
-import { BUILD_IDENTITY } from '../shared/host';
 import { CLICK_PAYLOAD_PREFIX, captureAppIdFromToastName, encodeClickEnvelope, focusKindFor, newClickToken } from './click';
 import { typeName } from './generated/notifications';
 import { setIdentity } from './identity';
@@ -265,7 +264,6 @@ function installHook(attempt: number = 0): void {
 			setTimeout(() => installHook(attempt + 1), MANAGER_RETRY_MS);
 		} else {
 			(globalThis as any).__snnHookState = 'failed';
-			(globalThis as any).__snnHostStateChanged?.();
 			dlog('g_PopupManager never appeared; bridge inactive');
 		}
 		return;
@@ -275,17 +273,14 @@ function installHook(attempt: number = 0): void {
 		registrations.push(mgr.AddPopupCreatedCallback(onPopupCreated));
 		registrations.push(mgr.AddPopupDestroyedCallback(onPopupDestroyed));
 		(globalThis as any).__snnHookState = 'installed';
-		(globalThis as any).__snnHostStateChanged?.();
 		dlog('hook installed');
 	} catch (e) {
 		(globalThis as any).__snnHookState = 'failed';
-		(globalThis as any).__snnHostStateChanged?.();
 		dlog(`hook failed: (enable verboseDiagnostics for details)`, () => `hook failed: ${(e as Error)?.message ?? e}`);
 	}
 }
 
 export function startNativeNotifications(): () => void {
-	(globalThis as any).__snnFrontendBuild = BUILD_IDENTITY;
 	void loadSettings();
 	void loadPlatform();
 	void loadIdentity();
