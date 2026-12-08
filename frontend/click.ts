@@ -1,7 +1,22 @@
+import { NOTIFICATION_TYPE_NAMES } from './generated/notifications';
+
 export const STEAM_URL_SECTION = 'steam-native-notifications';
 export const STEAM_URL_RESOURCE = 'notification';
 
 export type FocusKind = 'chat' | 'main';
+
+/** An overlay door token (routes.ts clientOverlayAction); the envelope carries it as `action:<token>`. */
+export type OverlayAction = 'media' | 'requestplaytime' | `screenshot:${string}` | `clip:${string}`;
+
+/** What a click does once exact replay is unavailable, parsed once from the envelope's text. */
+export type ClickFallback =
+	| { kind: 'url'; url: string }
+	| { kind: 'chat'; steamid: string }
+	| { kind: 'chatroom' }
+	| { kind: 'screenshot'; id: string }
+	| { kind: 'clip'; id: string }
+	| { kind: 'media' }
+	| { kind: 'requestplaytime' };
 
 export interface ClickEnvelope {
 	v: 1;
@@ -118,39 +133,35 @@ export function clickEnvelopeFromSteamUrl(url: string): ClickEnvelope | null {
 	return match ? decodeClickEnvelope(match[1]) : null;
 }
 
-export function captureAppIdFromToastName(name: string): number | null {
-	// The identity after the surface marker is deliberately opaque. Steam uses
-	// counters; Millennium currently uses "undefined". Neither is part of the
-	// safety decision -- only the desktop suffix or validated overlay appid is.
-	if (name.length > 512 || /[\u0000-\u0020]/.test(name)) return null;
-	const desktop =
-		name.startsWith('notificationtoasts_') &&
-		name.endsWith('_desktop') &&
-		name.length > 'notificationtoasts__desktop'.length;
-	const overlay = /^notificationtoasts_uid(\d+)-[^\u0000-\u0020]+$/.exec(name);
-	if (desktop === Boolean(overlay)) return null;
-	if (desktop) return 0;
-	const appid = Number(overlay?.[1]);
-	return Number.isInteger(appid) && appid > 0 && appid <= 0xffffffff ? appid : null;
-}
-
-export function surfaceMatches(captureAppId: number, focusedAppId: number): boolean {
-	return captureAppId === focusedAppId;
+/** A validated envelope fallback as a tagged value; null for anything else. */
+export function parseFallback(raw: string | null): ClickFallback | null {
+	if (!raw) return null;
+	if (raw.startsWith('action:')) {
+		if (!ACTION.test(raw)) return null;
+		const token = raw.slice('action:'.length);
+		if (token === 'media' || token === 'requestplaytime') return { kind: token };
+		if (token.startsWith('screenshot:')) return { kind: 'screenshot', id: token.slice('screenshot:'.length) };
+		if (token.startsWith('clip:')) return { kind: 'clip', id: token.slice('clip:'.length) };
+		return { kind: 'chatroom' };
+	}
+	if (!/^steam:\/\/[A-Za-z0-9]/.test(raw)) return null;
+	const chat = /^steam:\/\/friends\/message\/(.*)$/.exec(raw);
+	return chat ? { kind: 'chat', steamid: chat[1] } : { kind: 'url', url: raw };
 }
 
 export type DeliveryMode = 'replay' | 'fallback' | 'none';
 
-export function deliveryMode(
-	envelope: ClickEnvelope,
-	focusedAppId: number,
-	replayAvailable: boolean,
-): DeliveryMode {
-	if (replayAvailable && surfaceMatches(envelope.captureAppId, focusedAppId)) return 'replay';
+/** `replayed` already means the handler ran on its own capture surface. */
+export function deliveryMode(envelope: ClickEnvelope, replayed: boolean): DeliveryMode {
+	if (replayed) return 'replay';
 	return envelope.fallback ? 'fallback' : 'none';
 }
 
+/** Steam's chat-window notification types, by name so a renumbering cannot drift. */
+const CHAT_TYPES = new Set(['FriendInGame', 'FriendOnline', 'FriendMessage', 'GroupChatMessage', 'IncomingVoiceChat']);
+
 export function focusKindFor(type: number | undefined, fallback: string | null): FocusKind {
-	if ([3, 4, 8, 9, 17].includes(type ?? -1)) return 'chat';
-	if (fallback?.startsWith('steam://friends/message/') || fallback?.startsWith('action:chatroom:')) return 'chat';
-	return 'main';
+	if (type !== undefined && CHAT_TYPES.has(NOTIFICATION_TYPE_NAMES[type])) return 'chat';
+	const kind = parseFallback(fallback)?.kind;
+	return kind === 'chat' || kind === 'chatroom' ? 'chat' : 'main';
 }

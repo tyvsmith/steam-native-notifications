@@ -1,3 +1,4 @@
+import type { OverlayAction } from './click';
 import { resolveUrl } from './urlstore';
 import { myProfilePath } from './identity';
 import { NOTIFICATION_TYPE_NAMES } from './generated/notifications';
@@ -81,7 +82,7 @@ function pendingInvitesUrl(): string | null {
  * opens the Recordings & Screenshots view; PlaytimeWarning pops the playtime
  * request dialog (the overlay ingestion's "requestplaytime" case).
  */
-export function clientOverlayAction(type: number, fields: Record<string, PbValue>): string | null {
+export function clientOverlayAction(type: number, fields: Record<string, PbValue>): OverlayAction | null {
 	switch (type) {
 		case 14: {
 			// Screenshot: Steam's own in-game click opens the SPECIFIC

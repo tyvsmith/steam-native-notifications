@@ -149,90 +149,73 @@ export function openDialogInOverlay(appid: number, dialog: string): Promise<bool
 }
 
 /**
+ * Run one door on a surface's navigator: the desktop one (appid 0) acts in
+ * the main window, an overlay one in that game's overlay. A missing method
+ * or a throw is logged once under `label` and answers false.
+ */
+const MISSING = Symbol('missing navigator method');
+
+async function withNavigator(appid: number, label: string, fn: (nav: any) => unknown): Promise<boolean> {
+	const store = findOverlayStore();
+	if (!store) return false;
+	try {
+		const result = fn(store.GetNavigator({ unRequestingAppID: appid }));
+		if (result === MISSING) {
+			dlog(`overlay: navigator has no ${label}`);
+			return false;
+		}
+		return (await result) !== false;
+	} catch (e) {
+		dlog(`overlay: ${label} failed: (enable verboseDiagnostics for details)`, () => `overlay: ${label} failed: ${(e as Error)?.message ?? e}`);
+		return false;
+	}
+}
+
+/**
  * The playtime request dialog, the way Steam's own toast click opens it:
  * navigator.RequestPlaytimeDialog("manual"). Each surface's navigator does
- * the right thing -- the desktop one (appid 0) shows the main-window dialog,
- * the overlay one routes through the activate-overlay request list.
+ * the right thing -- the desktop one shows the main-window dialog, the
+ * overlay one routes through the activate-overlay request list.
  */
-export async function openPlaytimeDialog(appid: number): Promise<boolean> {
-	const store = findOverlayStore();
-	if (!store) return false;
-	try {
-		const nav = store.GetNavigator({ unRequestingAppID: appid });
-		if (typeof nav?.RequestPlaytimeDialog !== 'function') {
-			dlog('overlay: navigator has no RequestPlaytimeDialog');
-			return false;
-		}
+export function openPlaytimeDialog(appid: number): Promise<boolean> {
+	return withNavigator(appid, 'RequestPlaytimeDialog', (nav) => {
+		if (typeof nav?.RequestPlaytimeDialog !== 'function') return MISSING;
 		dlog(`overlay: playtime dialog appid=${appid}`);
-		return (await nav.RequestPlaytimeDialog('manual')) !== false;
-	} catch (e) {
-		dlog(`overlay: playtime dialog failed: (enable verboseDiagnostics for details)`, () => `overlay: playtime dialog failed: ${(e as Error)?.message ?? e}`);
-		return false;
-	}
+		return nav.RequestPlaytimeDialog('manual');
+	});
 }
 
 /**
- * Open the overlay's Recordings & Screenshots view. The activate-overlay
- * ingestion has no media case; Steam's own in-game screenshot toast click
- * navigates its overlay context to the media grid, and the same navigator is
- * reachable here through the store's GetNavigator.
+ * One specific screenshot, the way Steam's own in-game screenshot toast click
+ * opens it: nav.Media.Screenshot({state:{id}}) with the notification's
+ * screenshot_handle as the id.
  */
-/**
- * Open one specific screenshot in the overlay's media view, the way Steam's
- * own in-game screenshot toast click does: nav.Media.Screenshot({state:{id}})
- * with the notification's screenshot_handle as the id.
- */
-export async function openScreenshotInOverlay(appid: number, id: string): Promise<boolean> {
-	const store = findOverlayStore();
-	if (!store) return false;
-	try {
-		const nav = store.GetNavigator({ unRequestingAppID: appid });
-		if (typeof nav?.Media?.Screenshot !== 'function') {
-			dlog('overlay: navigator has no Media.Screenshot');
-			return false;
-		}
+export function openScreenshotInOverlay(appid: number, id: string): Promise<boolean> {
+	return withNavigator(appid, 'Media.Screenshot', (nav) => {
+		if (typeof nav?.Media?.Screenshot !== 'function') return MISSING;
 		dlog(`overlay: screenshot appid=${appid}`, () => `overlay: screenshot appid=${appid} id=${id}`);
-		return (await nav.Media.Screenshot({ state: { id } })) !== false;
-	} catch (e) {
-		dlog(`overlay: screenshot failed: (enable verboseDiagnostics for details)`, () => `overlay: screenshot failed: ${(e as Error)?.message ?? e}`);
-		return false;
-	}
+		return nav.Media.Screenshot({ state: { id } });
+	});
+}
+
+/** One specific clip, as Steam's recording toast click does: nav.Media.Clip({state:{id}}). */
+export function openClipInOverlay(appid: number, id: string): Promise<boolean> {
+	return withNavigator(appid, 'Media.Clip', (nav) => {
+		if (typeof nav?.Media?.Clip !== 'function') return MISSING;
+		dlog(`overlay: clip appid=${appid}`, () => `overlay: clip appid=${appid} id=${id}`);
+		return nav.Media.Clip({ state: { id } });
+	});
 }
 
 /**
- * Open one specific clip, the way Steam's own recording toast click does:
- * nav.Media.Clip({state:{id}}) with the notification's clip_id.
+ * The Recordings & Screenshots grid. The activate-overlay ingestion has no
+ * media case; Steam's own in-game screenshot toast click navigates its
+ * overlay context to the media grid through this navigator.
  */
-export async function openClipInOverlay(appid: number, id: string): Promise<boolean> {
-	const store = findOverlayStore();
-	if (!store) return false;
-	try {
-		const nav = store.GetNavigator({ unRequestingAppID: appid });
-		if (typeof nav?.Media?.Clip !== 'function') {
-			dlog('overlay: navigator has no Media.Clip');
-			return false;
-		}
-		dlog(`overlay: clip appid=${appid}`, () => `overlay: clip appid=${appid} id=${id}`);
-		return (await nav.Media.Clip({ state: { id } })) !== false;
-	} catch (e) {
-		dlog(`overlay: clip failed: (enable verboseDiagnostics for details)`, () => `overlay: clip failed: ${(e as Error)?.message ?? e}`);
-		return false;
-	}
-}
-
-export async function openMediaInOverlay(appid: number): Promise<boolean> {
-	const store = findOverlayStore();
-	if (!store) return false;
-	try {
-		const nav = store.GetNavigator({ unRequestingAppID: appid });
-		if (typeof nav?.Media?.Grid !== 'function') {
-			dlog('overlay: navigator has no Media.Grid');
-			return false;
-		}
+export function openMediaInOverlay(appid: number): Promise<boolean> {
+	return withNavigator(appid, 'Media.Grid', (nav) => {
+		if (typeof nav?.Media?.Grid !== 'function') return MISSING;
 		dlog(`overlay: media appid=${appid}`);
-		return (await nav.Media.Grid()) !== false;
-	} catch (e) {
-		dlog(`overlay: media failed: (enable verboseDiagnostics for details)`, () => `overlay: media failed: ${(e as Error)?.message ?? e}`);
-		return false;
-	}
+		return nav.Media.Grid();
+	});
 }

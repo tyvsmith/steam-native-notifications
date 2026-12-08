@@ -5,6 +5,7 @@ import { expect, test } from 'bun:test';
 import * as notificationModule from '../frontend/notification';
 import * as chooseModule from '../frontend/choose';
 import * as clickModule from '../frontend/click';
+import * as toastModule from '../frontend/toast';
 import * as toasttextModule from '../frontend/toasttext';
 
 // Fixtures feed deliberately malformed shapes; the modules are untyped here.
@@ -28,6 +29,7 @@ function is(what: string, got: unknown, want: unknown): void {
 // --- durable click envelope ------------------------------------------------
 
 const click: any = clickModule;
+const toast: any = toastModule;
 {
 	const token = '00112233445566778899aabbccddeeff';
 	const envelope = {
@@ -48,16 +50,16 @@ const click: any = clickModule;
 	is('legacy snn URL is refused',
 		click.clickEnvelopeFromSteamUrl(`steam://snn/click/${encoded}`), null);
 
-	is('desktop toast captures appid 0', click.captureAppIdFromToastName('notificationtoasts_10000_desktop'), 0);
+	is('desktop toast captures appid 0', toast.captureAppIdFromToastName('notificationtoasts_10000_desktop'), 0);
 	is('Millennium desktop toast captures appid 0',
-		click.captureAppIdFromToastName('notificationtoasts_undefined_desktop'), 0);
+		toast.captureAppIdFromToastName('notificationtoasts_undefined_desktop'), 0);
 	is('future desktop toast identities do not block replay',
-		click.captureAppIdFromToastName('notificationtoasts_future-format_desktop'), 0);
-	is('overlay toast captures its appid', click.captureAppIdFromToastName('notificationtoasts_uid570-10001'), 570);
+		toast.captureAppIdFromToastName('notificationtoasts_future-format_desktop'), 0);
+	is('overlay toast captures its appid', toast.captureAppIdFromToastName('notificationtoasts_uid570-10001'), 570);
 	is('another real overlay toast form captures its appid',
-		click.captureAppIdFromToastName('notificationtoasts_uid553850-10002'), 553850);
+		toast.captureAppIdFromToastName('notificationtoasts_uid553850-10002'), 553850);
 	is('future overlay toast identities do not block replay',
-		click.captureAppIdFromToastName('notificationtoasts_uid570-future-format'), 570);
+		toast.captureAppIdFromToastName('notificationtoasts_uid570-future-format'), 570);
 	for (const name of [
 		'notificationtoasts_',
 		'notificationtoasts_vr',
@@ -72,20 +74,17 @@ const click: any = clickModule;
 		'notificationtoasts_uid-570-10001',
 		'notificationtoasts_uid4294967296-10001',
 	]) {
-		is(`unconfirmed toast surface is rejected: ${name}`, click.captureAppIdFromToastName(name), null);
+		is(`unconfirmed toast surface is rejected: ${name}`, toast.captureAppIdFromToastName(name), null);
 	}
-	is('unknown popup is rejected', click.captureAppIdFromToastName('SP Desktop'), null);
-	is('same desktop surface matches', click.surfaceMatches(0, 0), true);
-	is('desktop and overlay surfaces differ', click.surfaceMatches(0, 570), false);
-	is('same overlay app matches', click.surfaceMatches(570, 570), true);
-	is('different overlay apps differ', click.surfaceMatches(570, 730), false);
-	is('matching live handler prefers replay', click.deliveryMode?.(envelope, 0, true), 'replay');
-	is('surface change chooses the fallback', click.deliveryMode?.(envelope, 570, true), 'fallback');
-	is('missing post-restart handler chooses the fallback', click.deliveryMode?.(envelope, 0, false), 'fallback');
-	is('no handler and no fallback does nothing',
-		click.deliveryMode?.({ ...envelope, fallback: null }, 0, false), 'none');
-	is('a mismatched handler without fallback does nothing',
-		click.deliveryMode?.({ ...envelope, fallback: null }, 570, true), 'none');
+	is('unknown popup is rejected', toast.captureAppIdFromToastName('SP Desktop'), null);
+	is('a replayed handler is the delivery', click.deliveryMode(envelope, true), 'replay');
+	is('no replay chooses the fallback', click.deliveryMode(envelope, false), 'fallback');
+	is('no replay and no fallback does nothing', click.deliveryMode({ ...envelope, fallback: null }, false), 'none');
+	is('friend URL parses to chat', JSON.stringify(click.parseFallback(envelope.fallback)), JSON.stringify({ kind: 'chat', steamid: '76561198000000000' }));
+	is('screenshot action parses with its id', JSON.stringify(click.parseFallback('action:screenshot:abc')), JSON.stringify({ kind: 'screenshot', id: 'abc' }));
+	is('group chat action parses', click.parseFallback('action:chatroom:7:8')?.kind, 'chatroom');
+	is('a Steam URL parses to url', click.parseFallback('steam://nav/games')?.kind, 'url');
+	is('an unknown action is refused', click.parseFallback('action:bogus'), null);
 
 	is('friend messages focus chat', click.focusKindFor(8, envelope.fallback), 'chat');
 	is('friend routes focus chat', click.focusKindFor(999, envelope.fallback), 'chat');

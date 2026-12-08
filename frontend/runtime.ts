@@ -1,14 +1,16 @@
-import { toastDismissal } from './dismiss';
+import { dismissalFromTree } from './dismiss';
 import { identity, notify } from './backend';
-import { captureAppIdFromToastName, encodeClickEnvelope, focusKindFor, newClickToken, steamNotificationUrl } from './click';
+import { encodeClickEnvelope, focusKindFor, newClickToken, steamNotificationUrl } from './click';
 import { typeName } from './generated/notifications';
 import { setIdentity } from './identity';
-import { notificationFromToast, type DecodedNotification } from './notification';
+import { notificationFromTree, type DecodedNotification } from './notification';
 import { dlog, safeJson } from './log';
 import { trackOverlayFocus } from './overlay';
 import { clientOverlayAction, clientRoute, DEFAULT_STEAM_ROUTE, serverRoute } from './routes';
 import { startDevControl } from './devfire';
-import { stashToastHandler } from './replay';
+import { stashToast } from './replay';
+import { popupManager, type Registration, type SteamPopup } from './steam';
+import { parseToastName, toastTree, type Toast, type ToastTree } from './toast';
 import { registerSteamUrlClicks } from './steamurl';
 import { loadSettings, settings, settingsLoaded, settingsReady } from './settings';
 import { loadUrlTemplates } from './urlstore';
@@ -33,21 +35,6 @@ import { loadPlatform } from './platform';
  * reason to trust it. If Valve renames it, `installHook` gives up quietly after
  * MANAGER_RETRY_LIMIT tries and the bridge goes silent rather than throwing.
  */
-interface SteamPopup {
-	window?: (Window & typeof globalThis) | null;
-}
-
-interface Registration {
-	Unregister(): void;
-}
-
-interface SteamPopupManager {
-	AddPopupCreatedCallback(cb: (popup: SteamPopup) => void): Registration;
-	AddPopupDestroyedCallback(cb: (popup: SteamPopup) => void): Registration;
-}
-
-const TOAST_PREFIX = 'notificationtoasts_';
-
 /**
  * The popup window exists before it has painted, so a single settle delay is a
  * guess that goes wrong on a slow frame. Poll for content instead: a late toast
@@ -74,11 +61,6 @@ function routeFor(notification: DecodedNotification): string | null {
 // toast capture
 // --------------------------------------------------------------------------
 
-function toastName(popup: SteamPopup): string | null {
-	const name = popup.window?.name;
-	if (!name || name.indexOf(TOAST_PREFIX) !== 0) return null;
-	return name;
-}
 
 /**
  * The capsule or avatar the toast is showing. Game art comes from Steam's own
@@ -101,7 +83,8 @@ function toastImage(win: Window): string | null {
  * READ_INTERVAL_MS for up to READ_ATTEMPTS (~1.2s); a toast that closes first
  * or never paints is logged and dropped, never delivered empty.
  */
-function readWhenPainted(win: Window, name: string, attempt: number = 0): void {
+function readWhenPainted(win: Window, toast: Toast, attempt: number = 0): void {
+	const { name } = toast;
 	if (win.closed) {
 		dlog(`toast ${name} closed before it painted`);
 		return;
@@ -111,14 +94,14 @@ function readWhenPainted(win: Window, name: string, attempt: number = 0): void {
 
 	if (!text) {
 		if (attempt < READ_ATTEMPTS) {
-			setTimeout(() => readWhenPainted(win, name, attempt + 1), READ_INTERVAL_MS);
+			setTimeout(() => readWhenPainted(win, toast, attempt + 1), READ_INTERVAL_MS);
 		} else {
 			dlog(`toast ${name} never painted any text`);
 		}
 		return;
 	}
 
-	void deliverToast(win, name, text).catch((e: unknown) =>
+	void deliverToast(win, toast, text).catch((e: unknown) =>
 		dlog(`toast ${name} left open: notify failed: (enable verboseDiagnostics for details)`, () => `toast ${name} left open: notify failed: ${(e as Error)?.message ?? e}`));
 }
 
@@ -128,16 +111,19 @@ function readWhenPainted(win: Window, name: string, attempt: number = 0): void {
  * toast this function could not read stays on screen rather than being
  * silently swallowed.
  */
-async function deliverToast(win: Window, name: string, text: string): Promise<void> {
+async function deliverToast(win: Window, toast: Toast, text: string): Promise<void> {
+	const { name, captureAppId } = toast;
 	if (delivered.has(name)) return;
 	delivered.add(name);
-	const dismiss = toastDismissal(win);
+	// One walk to the toast's portal serves dismissal, decode and replay.
+	let tree: ToastTree | null = null;
+	try { tree = toastTree(win); } catch { /* an unreadable tree still delivers */ }
+	const dismiss = dismissalFromTree(toast, tree);
 
 	const { title, body } = splitToastText(text);
 	const image = toastImage(win);
-	const fromToast = notificationFromToast(win);
+	const fromToast = notificationFromTree(tree);
 	// Steam's render surface can remain the overlay after alt-tab.
-	const captureAppId = captureAppIdFromToastName(name);
 	const overlayCtx = captureAppId !== null && captureAppId > 0;
 
 	let type: number | undefined;
@@ -174,7 +160,7 @@ async function deliverToast(win: Window, name: string, text: string): Promise<vo
 	const token = newClickToken();
 	let stashed: boolean | null = null;
 	const stash = () => {
-		try { return stashToastHandler(win, name, token); }
+		try { return stashToast(toast, tree, token); }
 		catch (e) {
 			dlog(`click envelope failed for ${name}: (enable verboseDiagnostics for details)`, () => `click envelope failed for ${name}: ${(e as Error)?.message ?? e}`);
 			return false;
@@ -245,13 +231,13 @@ async function loadIdentity(): Promise<void> {
 }
 
 function onPopupCreated(popup: SteamPopup): void {
-	const name = toastName(popup);
-	if (!name || !popup.window) return;
-	readWhenPainted(popup.window, name, 0);
+	const toast = parseToastName(popup.window?.name);
+	if (!toast || !popup.window) return;
+	readWhenPainted(popup.window, toast, 0);
 }
 
 function onPopupDestroyed(popup: SteamPopup): void {
-	const name = toastName(popup);
+	const name = parseToastName(popup.window?.name)?.name;
 	// Names carry an incrementing counter, so a destroyed one never comes back.
 	// Dropping it here keeps the set from growing for the life of the session.
 	if (name) delivered.delete(name);
@@ -266,7 +252,7 @@ export function currentHookState(): HookState {
 }
 
 function installHook(attempt: number = 0): void {
-	const mgr = Reflect.get(globalThis, 'g_PopupManager') as SteamPopupManager | undefined;
+	const mgr = popupManager();
 
 	if (!mgr) {
 		if (attempt < MANAGER_RETRY_LIMIT) {

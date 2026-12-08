@@ -233,6 +233,8 @@ frontend/replay.ts        stash Steam's handler by random token; invoke it
 frontend/routes.ts        verified durable fallback catalog
 frontend/choose.ts        which handler a click may invoke (pure, offline-tested)
 frontend/fiber.ts         the __reactFiber discovery both walkers share
+frontend/toast.ts         a toast's name parsed once; its portal-rooted fiber tree
+frontend/steam.ts         g_PopupManager lookups: findPopup, mainWindow
 frontend/log.ts           dlog/safeJson
 frontend/logvocab.ts      the log-prefix vocabulary tools/capture greps
 frontend/clickbridge.ts   replay on matching surface; live-focus fallback otherwise

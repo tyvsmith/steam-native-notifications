@@ -1,9 +1,10 @@
 import { waitForChatFocusTarget } from './chatfocus';
 import { focusSteam } from './backend';
-import { deliveryMode, surfaceMatches, type ClickEnvelope, type FocusKind } from './click';
+import { deliveryMode, parseFallback, type ClickEnvelope, type ClickFallback, type FocusKind } from './click';
 import { dlog } from './log';
 import { canReplayHandler, invokeReplayHandler } from './replay';
 import { DEFAULT_STEAM_ROUTE } from './routes';
+import { mainWindow } from './steam';
 import {
 	openChatInOverlay,
 	openChatOnDesktop,
@@ -38,14 +39,10 @@ function requestFocus(kind: FocusKind, fallback: string | null, generation: numb
  */
 async function ensureMainWindow(): Promise<boolean> {
 	try {
-		const mgr: any = Reflect.get(globalThis, 'g_PopupManager');
-		const popups: Iterable<any> = mgr?.m_mapPopups?.values?.() ?? [];
-		for (const popup of popups) {
-			const win = popup?.window ?? popup?.m_popup;
-			if (typeof win?.name === 'string' && win.name.startsWith('SP Desktop')) {
-				win.SteamClient?.Window?.BringToFront?.();
-				return true;
-			}
+		const win = mainWindow();
+		if (win) {
+			win.SteamClient?.Window?.BringToFront?.();
+			return true;
 		}
 	} catch (e) {
 		dlog(`click-bridge: raise failed: (enable verboseDiagnostics for details)`, () => `click-bridge: raise failed: ${(e as Error)?.message ?? e}`);
@@ -56,20 +53,6 @@ async function ensureMainWindow(): Promise<boolean> {
 		await sc?.URL?.ExecuteSteamURL?.(DEFAULT_STEAM_ROUTE);
 	} catch (e) {
 		dlog(`click-bridge: open main failed: (enable verboseDiagnostics for details)`, () => `click-bridge: open main failed: ${(e as Error)?.message ?? e}`);
-	}
-	return false;
-}
-
-function mainWindowPresent(): boolean {
-	try {
-		const mgr: any = Reflect.get(globalThis, 'g_PopupManager');
-		const popups: Iterable<any> = mgr?.m_mapPopups?.values?.() ?? [];
-		for (const popup of popups) {
-			const win = popup?.window ?? popup?.m_popup;
-			if (typeof win?.name === 'string' && win.name.startsWith('SP Desktop')) return true;
-		}
-	} catch {
-		/* treated as absent */
 	}
 	return false;
 }
@@ -85,7 +68,7 @@ async function afterMainWindow(fn: () => boolean | Promise<boolean>): Promise<bo
 		const present = await new Promise<boolean>((resolve) => {
 			const deadline = Date.now() + 6000;
 			const poll = window.setInterval(() => {
-				const ready = mainWindowPresent();
+				const ready = mainWindow() !== null;
 				if (!ready && Date.now() < deadline) return;
 				window.clearInterval(poll);
 				resolve(ready);
@@ -99,6 +82,8 @@ async function afterMainWindow(fn: () => boolean | Promise<boolean>): Promise<bo
 	return fn();
 }
 
+type ActionFallback = Extract<ClickFallback, { kind: 'screenshot' | 'clip' | 'media' | 'requestplaytime' }>;
+
 /**
  * One dispatch for the action tokens, on either surface: appid 0 is the
  * desktop instance (proven by the desktop chat fix; Steam's own desktop
@@ -106,34 +91,23 @@ async function afterMainWindow(fn: () => boolean | Promise<boolean>): Promise<bo
  * main window), any other appid the game's overlay. Adding a token here
  * covers both surfaces at once.
  */
-async function runActionToken(appid: number, route: string): Promise<boolean> {
-	const surface = appid === 0 ? 'desktop' : 'overlay';
+async function runAction(appid: number, action: ActionFallback): Promise<boolean> {
 	let opened: boolean;
-	if (route.startsWith('action:screenshot:')) {
-		opened = await openScreenshotInOverlay(appid, route.slice('action:screenshot:'.length));
-	} else if (route.startsWith('action:clip:')) {
-		opened = await openClipInOverlay(appid, route.slice('action:clip:'.length));
-	} else if (route === 'action:media') {
-		opened = await openMediaInOverlay(appid);
-	} else if (route === 'action:requestplaytime') {
+	switch (action.kind) {
+		case 'screenshot': opened = await openScreenshotInOverlay(appid, action.id); break;
+		case 'clip': opened = await openClipInOverlay(appid, action.id); break;
+		case 'media': opened = await openMediaInOverlay(appid); break;
 		// The overlay renders this through the ingestion's dialog-request
 		// list; the desktop has no container for it and uses the navigator
 		// door instead. Both observed.
-		opened = await (appid === 0 ? openPlaytimeDialog(0) : openDialogInOverlay(appid, 'requestplaytime'));
-	} else {
-		dlog('click-bridge: unbridgeable action', () => `click-bridge: unbridgeable action ${route}`);
-		return false;
+		case 'requestplaytime': opened = await (appid === 0 ? openPlaytimeDialog(0) : openDialogInOverlay(appid, 'requestplaytime'));
 	}
-	if (!opened) dlog(`click-bridge: ${surface} door failed`);
+	if (!opened) dlog(`click-bridge: ${appid === 0 ? 'desktop' : 'overlay'} door failed`);
 	return opened;
 }
 
-function desktopClick(route: string): Promise<boolean> {
-	if (route.startsWith('action:')) {
-		return afterMainWindow(() => runActionToken(0, route));
-	}
-	// Navigate once the window exists; a freshly created one needs its settle
-	// before the URL executor can land a page change in it.
+/** Navigate once the window exists; a freshly created one needs its settle first. */
+function desktopNavigate(route: string): Promise<boolean> {
 	return afterMainWindow(async () => {
 		try {
 			const sc: any = Reflect.get(globalThis, 'SteamClient');
@@ -157,30 +131,8 @@ const OVERLAY_SETTINGS_ROUTES = new Set([
 	'steam://settings/controller',
 ]);
 
-async function dispatchFallback(focusedAppId: number, route: string): Promise<boolean> {
-	// Older envelopes can still carry this session-dependent action. Refuse
-	// before creating or raising a window; only their captured callback is safe.
-	if (route.startsWith('action:chatroom:')) {
-		dlog('click-bridge: group chat has no durable fallback');
-		return false;
-	}
-	if (isDesktopOnlyRoute(route)) return desktopClick(route);
-	const focused = focusedAppId > 0;
-	if (route.startsWith('steam://friends/message/')) {
-		const sid = route.slice('steam://friends/message/'.length);
-		if (focused) {
-			return openChatInOverlay(focusedAppId, sid);
-		} else {
-			// Chat owns its window and focus; preparing main opens an extra window.
-			return openChatOnDesktop(sid);
-		}
-	}
-	if (!focused) {
-		return desktopClick(route);
-	}
-	if (route.startsWith('action:')) {
-		return runActionToken(focusedAppId, route);
-	}
+async function dispatchUrl(focusedAppId: number, route: string): Promise<boolean> {
+	if (focusedAppId === 0 || isDesktopOnlyRoute(route)) return desktopNavigate(route);
 	let opened: boolean;
 	if (route.startsWith(OPENURL_PREFIX)) {
 		opened = await openInOverlay(focusedAppId, route.slice(OPENURL_PREFIX.length));
@@ -195,6 +147,23 @@ async function dispatchFallback(focusedAppId: number, route: string): Promise<bo
 	}
 	if (!opened) dlog('click-bridge: overlay door failed');
 	return opened;
+}
+
+function dispatchFallback(focusedAppId: number, fallback: ClickFallback): Promise<boolean> {
+	switch (fallback.kind) {
+		case 'chatroom':
+			// Older envelopes can still carry this session-dependent action. Refuse
+			// before creating or raising a window; only their captured callback is safe.
+			dlog('click-bridge: group chat has no durable fallback');
+			return Promise.resolve(false);
+		case 'chat':
+			// Chat owns its window and focus; preparing main opens an extra window.
+			return focusedAppId > 0 ? openChatInOverlay(focusedAppId, fallback.steamid) : openChatOnDesktop(fallback.steamid);
+		case 'url':
+			return dispatchUrl(focusedAppId, fallback.url);
+		default:
+			return focusedAppId > 0 ? runAction(focusedAppId, fallback) : afterMainWindow(() => runAction(0, fallback));
+	}
 }
 
 export async function dispatchClick(envelope: ClickEnvelope): Promise<void> {
@@ -213,23 +182,22 @@ export async function dispatchClick(envelope: ClickEnvelope): Promise<void> {
 			canReplayHandler(envelope.token, focusedAppId) &&
 			!(await afterMainWindow(() => true))
 		) return;
-		const replayed = surfaceMatches(envelope.captureAppId, focusedAppId)
-			? invokeReplayHandler(envelope.token, focusedAppId)
-			: false;
-		const mode = deliveryMode(envelope, focusedAppId, replayed);
+		const replayed = envelope.captureAppId === focusedAppId && invokeReplayHandler(envelope.token, focusedAppId);
+		const mode = deliveryMode(envelope, replayed);
 		if (mode === 'replay') {
 			dlog(`click-bridge: replay token=${envelope.token.slice(0, 8)}`);
 			if (focusedAppId === 0) requestFocus(envelope.focus, envelope.fallback, generation);
 			return;
 		}
-		if (mode === 'none' || !envelope.fallback) {
+		const fallback = mode === 'fallback' ? parseFallback(envelope.fallback) : null;
+		if (!fallback) {
 			dlog(`click-bridge: no verified fallback token=${envelope.token.slice(0, 8)}`);
 			return;
 		}
 		dlog('click-bridge: fallback dispatch', () => `click-bridge: fallback ${envelope.fallback}`);
 		if (
-			(await dispatchFallback(focusedAppId, envelope.fallback)) &&
-			(focusedAppId === 0 || isDesktopOnlyRoute(envelope.fallback))
+			(await dispatchFallback(focusedAppId, fallback)) &&
+			(focusedAppId === 0 || (fallback.kind === 'url' && isDesktopOnlyRoute(fallback.url)))
 		) {
 			requestFocus(envelope.focus, envelope.fallback, generation);
 		}
