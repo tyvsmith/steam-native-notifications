@@ -1,16 +1,21 @@
 import { expect, test } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 import { resolve } from 'node:path';
-import { BUILD_IDENTITY } from '../shared/host';
 test('pushed requests are fenced by expiry and frontend lifetime without idle timers', async () => {
     const built = await Bun.build({ entrypoints: [resolve('frontend/millennium-diagnostics.ts')], target: 'browser', format: 'cjs', plugins: [{ name: 'fixture', setup(build) {
         build.onResolve({ filter: /^millennium$/ }, () => ({ path: 'ffi', namespace: 'fixture' }));
-        build.onResolve({ filter: /^\.\/settings$/ }, args => /[\\/]frontend[\\/]millennium-diagnostics\.ts$/.test(args.importer) ? ({ path: 'settings', namespace: 'fixture' }) : undefined);
-        build.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: args.path === 'settings' ? 'export const settingsHost = { read: () => globalThis.reload() };' : 'export const ffi = name => (...args) => globalThis.call(name, args);', loader: 'js' }));
+        build.onResolve({ filter: /^\.\/(settings|runtime|devfire)$/ }, args => /[\\/]frontend[\\/]millennium-diagnostics\.ts$/.test(args.importer) ? ({ path: args.path.slice(2), namespace: 'fixture' }) : undefined);
+        const fixtures: Record<string, string> = {
+            ffi: 'export const ffi = name => (...args) => globalThis.call(name, args);',
+            settings: 'export const refreshSettings = () => globalThis.reload();',
+            runtime: 'export const currentHookState = () => globalThis.hookState;',
+            devfire: 'export const devControlActive = () => globalThis.controlActive; export const runDevControl = async () => ({ ok: true });',
+        };
+        build.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: fixtures[args.path]!, loader: 'js' }));
     } }] });
     expect(built.success).toBe(true);
     const replies: any[] = []; let reads = 0; let release: (() => void) | undefined;
-    const context: any = { module: { exports: {} }, Date, __snnHookState: 'installed', __snnDevControl: async () => ({ ok: true }),
+    const context: any = { module: { exports: {} }, Date, hookState: 'installed', controlActive: true,
         reload: () => { reads++; return new Promise<void>(resolve => { release = resolve; }); },
         call: async (_name: string, args: string[]) => { replies.push(JSON.parse(args[1]!)); } };
     runInNewContext(await built.outputs[0]!.text(), context);
@@ -19,7 +24,7 @@ test('pushed requests are fenced by expiry and frontend lifetime without idle ti
     send({ id: 'expired', deadline: Date.now() - 1 });
     expect(replies).toHaveLength(0);
     expect(send({ id: 'fresh' })).toBeUndefined();
-    expect(replies[0]).toMatchObject({ id: 'fresh', frontendBuild: BUILD_IDENTITY, hook: 'installed', control: true });
+    expect(replies[0]).toMatchObject({ id: 'fresh', hook: 'installed', control: true });
     expect(reads).toBe(0);
     send({ id: 'refresh', command: 'refresh-settings' });
     expect(reads).toBe(1); release!(); await Bun.sleep(0);
@@ -40,7 +45,7 @@ test('pushed requests are fenced by expiry and frontend lifetime without idle ti
 test('host adapters keep plugin-scoped SDK references as direct calls for Starlight', async () => {
     const ts = await import('typescript');
     // Starlight injects pluginName into SDK calls, not function references.
-    for (const [file, name] of [['frontend/host.ts', 'ffi'], ['frontend/settings.ts', 'subscribePluginConfig']] as const) {
+    for (const [file, name] of [['frontend/backend.ts', 'ffi'], ['frontend/settings.ts', 'subscribePluginConfig']] as const) {
         const source = ts.createSourceFile(file, await Bun.file(file).text(), ts.ScriptTarget.Latest, true);
         const indirect: number[] = [];
         function visit(node: import('typescript').Node) {

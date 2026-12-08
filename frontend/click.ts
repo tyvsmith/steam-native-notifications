@@ -1,4 +1,3 @@
-export const CLICK_PAYLOAD_PREFIX = 'click:';
 export const STEAM_URL_SECTION = 'steam-native-notifications';
 export const STEAM_URL_RESOURCE = 'notification';
 
@@ -89,6 +88,7 @@ export function encodeClickEnvelope(value: unknown): string {
 	return bytesToBase64(bytes).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
+/** The URL the OS action launches; both helpers pass it through unchanged. */
 export function steamNotificationUrl(encoded: string): string {
 	if (!ENCODED.test(encoded) || encoded.length > MAX_ENCODED_ENVELOPE) return '';
 	return `steam://${STEAM_URL_SECTION}/${STEAM_URL_RESOURCE}/${encoded}`;
@@ -109,11 +109,6 @@ export function decodeClickEnvelope(encoded: string): ClickEnvelope | null {
 	} catch {
 		return null;
 	}
-}
-
-export function decodeClickPayload(payload: string): ClickEnvelope | null {
-	if (typeof payload !== 'string' || !payload.startsWith(CLICK_PAYLOAD_PREFIX)) return null;
-	return decodeClickEnvelope(payload.slice(CLICK_PAYLOAD_PREFIX.length));
 }
 
 export function clickEnvelopeFromSteamUrl(url: string): ClickEnvelope | null {

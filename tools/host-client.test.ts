@@ -8,14 +8,14 @@ const queued: any[] = [];
 mock.module('./lib/mep', () => ({ mepCall: async (method: string, params: any): Promise<any> => {
     if (!millennium) throw Object.assign(new Error('offline'), { code: probeError });
     if (method === 'plugin.status') return { error: null, result: { running } };
-    if (method === 'plugin.get') return { error: null, result: { config: { sourceCommit: 'abc123' } } };
+    if (method === 'plugin.get') return { error: null, result: { config: { version: '0.2.0', sourceCommit: 'abc123' } } };
     if (method === 'plugin.config.get_all' && failRead) throw new Error('readback unavailable');
     if (method === 'plugin.config.get_all') return { error: null, result: { config: settings } };
     if (method === 'plugin.config.set' && params.key === failSetKey) throw new Error('write interrupted');
     if (method === 'plugin.config.set') { settings[params.key] = params.value; return { error: null, result: null }; }
     throw new Error('unsupported');
 } }));
-const ready = { state: 'ready', frontendBuild: null as unknown, hook: 'installed', control: true, action: null as string | null, capabilities: { settingsWrite: true, sample: true, developerCommands: true } };
+const ready = { state: 'ready', hook: 'installed', control: true, action: null as string | null, capabilities: { settingsWrite: true, sample: true, developerCommands: true } };
 mock.module('./lib/millennium-control', () => ({
     refreshMillenniumSettings: async () => { refreshes++; if (exitOnRefresh) millennium = false; return { refreshed, message: refreshed ? 'Running settings refreshed' : 'Settings saved; live reload unconfirmed' }; },
     probeMillennium: async () => ({ hook: 'installed', control: true }),
@@ -94,7 +94,7 @@ test('a partial write failure requests reload without retrying the failed key', 
 
 test('the status probe names the installed source commit and separates absent from inconclusive', async () => {
     reset();
-    expect(await status()).toMatchObject({ present: true, state: 'ready', sourceCommit: 'abc123' });
+    expect(await status()).toMatchObject({ present: true, state: 'ready', version: '0.2.0', sourceCommit: 'abc123' });
     running = false;
     expect(await status()).toMatchObject({ present: true, state: 'stopped' });
     await expect(sample()).rejects.toThrow('Enable the plugin');

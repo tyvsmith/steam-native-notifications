@@ -1,6 +1,6 @@
 import { toastDismissal } from './dismiss';
-import { hostMethod } from './host';
-import { CLICK_PAYLOAD_PREFIX, captureAppIdFromToastName, encodeClickEnvelope, focusKindFor, newClickToken } from './click';
+import { identity, notify } from './backend';
+import { captureAppIdFromToastName, encodeClickEnvelope, focusKindFor, newClickToken, steamNotificationUrl } from './click';
 import { typeName } from './generated/notifications';
 import { setIdentity } from './identity';
 import { notificationFromToast, type DecodedNotification } from './notification';
@@ -10,7 +10,7 @@ import { clientOverlayAction, clientRoute, DEFAULT_STEAM_ROUTE, serverRoute } fr
 import { startDevControl } from './devfire';
 import { stashToastHandler } from './replay';
 import { registerSteamUrlClicks } from './steamurl';
-import { loadSettings, parseCallableJson, settings, settingsLoaded, settingsReady } from './settings';
+import { loadSettings, settings, settingsLoaded, settingsReady } from './settings';
 import { loadUrlTemplates } from './urlstore';
 import { splitToastText } from './toasttext';
 import { presentationFor } from './presentation';
@@ -47,16 +47,6 @@ interface SteamPopupManager {
 }
 
 const TOAST_PREFIX = 'notificationtoasts_';
-
-/**
- * Positional over the ffi bridge: title, body, image, route, ingame, suppressPopup.
- * The final flag requests Windows history-only delivery. (The old
- * callable transport mapped a multi-key argument object onto Lua parameters
- * in no defined order -- summary and body once arrived swapped -- which is
- * why everything used to travel as one JSON string.)
- */
-const notify = hostMethod('Notify');
-const identity = hostMethod('Identity');
 
 /**
  * The popup window exists before it has painted, so a single settle delay is a
@@ -197,22 +187,20 @@ async function deliverToast(win: Window, name: string, text: string): Promise<vo
 	const snapshot = settings();
 	let policy = presentationFor(snapshot, captureAppId, 'unknown');
 	const suppressed = !policy.sendNative;
-	let clickPayload = '';
+	let clickUrl = '';
 	let replayable = false;
 	const fallback = catalogRoute ?? (overlayAction ? `action:${overlayAction}` : null);
 	if (!suppressed) {
 		try {
 			replayable = stashed ?? stash();
 			if (captureAppId !== null && (replayable || fallback)) {
-				clickPayload =
-					CLICK_PAYLOAD_PREFIX +
-					encodeClickEnvelope({
-						v: 1,
-						token,
-						captureAppId,
-						fallback,
-						focus: focusKindFor(type, fallback),
-					});
+				clickUrl = steamNotificationUrl(encodeClickEnvelope({
+					v: 1,
+					token,
+					captureAppId,
+					fallback,
+					focus: focusKindFor(type, fallback),
+				}));
 			}
 		} catch (e) {
 			dlog(`click envelope failed for ${name}: (enable verboseDiagnostics for details)`, () => `click envelope failed for ${name}: ${(e as Error)?.message ?? e}`);
@@ -223,20 +211,20 @@ async function deliverToast(win: Window, name: string, text: string): Promise<vo
 		policy = presentationFor(snapshot, captureAppId, await loadPlatform());
 	}
 	dlog(
-        `toast ${name} -> ${safeJson({ type, kind, replayable, click: Boolean(clickPayload), ...policy })}` +
+        `toast ${name} -> ${safeJson({ type, kind, replayable, click: Boolean(clickUrl), ...policy })}` +
             (suppressed ? ' (suppressed: notifications off)' : ''),
-        () => `toast ${name} -> ${safeJson({ title, body, image, type, kind, replayable, fallback, click: Boolean(clickPayload), ...policy })}` +
+        () => `toast ${name} -> ${safeJson({ title, body, image, type, kind, replayable, fallback, click: Boolean(clickUrl), ...policy })}` +
 			(suppressed ? ` (suppressed: ${captureAppId === null ? 'unknown surface' : `${overlayCtx ? 'in-game' : 'desktop'} notifications off`})` : ''),
 	);
 	if (policy.sendNative) {
-		const result = await notify(title, body, image ?? '', clickPayload, '', String(policy.suppressPopup));
+		const result = await notify(title, body, image ?? '', clickUrl, policy.suppressPopup);
 		// The acknowledgement confirms helper launch, not actual banner display.
-		if (result !== 'ok' && result !== '"ok"') {
+		if (result !== 'ok') {
 			dlog(`toast ${name} left open: backend refused delivery`, () => `toast ${name} left open: backend answered ${String(result).slice(0, 60)}`);
 			return;
 		}
 	}
-	// A removal or master-off toggle during delivery must preserve Steam’s toast.
+	// A master-off toggle during delivery must preserve Steam’s toast.
 	if (!settings().integrationEnabled) return;
 	if (!policy.showSteam) {
 		// Closing the CEF window directly leaves Steam's animation queue holding
@@ -249,8 +237,7 @@ async function deliverToast(win: Window, name: string, text: string): Promise<vo
 
 async function loadIdentity(): Promise<void> {
 	try {
-		const parsed = parseCallableJson<{ steamid64?: string }>(await identity(), {});
-		const id = setIdentity(parsed?.steamid64);
+		const id = setIdentity(await identity());
 		dlog('identity: loaded', () => `identity: steamid64=${id ?? '(none)'}`);
 	} catch (e) {
 		dlog(`identity failed: (enable verboseDiagnostics for details)`, () => `identity failed: ${(e as Error)?.message ?? e}`);
@@ -270,6 +257,14 @@ function onPopupDestroyed(popup: SteamPopup): void {
 	if (name) delivered.delete(name);
 }
 
+export type HookState = 'pending' | 'installed' | 'failed';
+let hookState: HookState = 'pending';
+
+/** Whether the popup hook attached; tools/capture reads it through the status probe. */
+export function currentHookState(): HookState {
+	return hookState;
+}
+
 function installHook(attempt: number = 0): void {
 	const mgr = Reflect.get(globalThis, 'g_PopupManager') as SteamPopupManager | undefined;
 
@@ -277,7 +272,7 @@ function installHook(attempt: number = 0): void {
 		if (attempt < MANAGER_RETRY_LIMIT) {
 			setTimeout(() => installHook(attempt + 1), MANAGER_RETRY_MS);
 		} else {
-			(globalThis as any).__snnHookState = 'failed';
+			hookState = 'failed';
 			dlog('g_PopupManager never appeared; bridge inactive');
 		}
 		return;
@@ -286,10 +281,10 @@ function installHook(attempt: number = 0): void {
 	try {
 		registrations.push(mgr.AddPopupCreatedCallback(onPopupCreated));
 		registrations.push(mgr.AddPopupDestroyedCallback(onPopupDestroyed));
-		(globalThis as any).__snnHookState = 'installed';
+		hookState = 'installed';
 		dlog('hook installed');
 	} catch (e) {
-		(globalThis as any).__snnHookState = 'failed';
+		hookState = 'failed';
 		dlog(`hook failed: (enable verboseDiagnostics for details)`, () => `hook failed: ${(e as Error)?.message ?? e}`);
 	}
 }

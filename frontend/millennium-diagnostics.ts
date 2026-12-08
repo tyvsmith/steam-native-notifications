@@ -1,9 +1,9 @@
-import { ffi } from 'millennium';
-import { BUILD_IDENTITY } from '../shared/host';
+import { reportDiagnostic } from './backend';
+import { devControlActive, runDevControl } from './devfire';
 import { safeJson } from './log';
-import { settingsHost } from './settings';
+import { currentHookState } from './runtime';
+import { refreshSettings } from './settings';
 
-const report = ffi<[string, string], string>('ReportDiagnostic');
 let generation = 0;
 let active = false;
 
@@ -17,16 +17,14 @@ async function handleControl(payload: string): Promise<void> {
         if (request.kind === 'status') {
             let refresh: { settingsRefreshed?: boolean; error?: string } = {};
             if (request.command === 'refresh-settings') {
-                try { await settingsHost.read(); refresh = { settingsRefreshed: true }; }
+                try { await refreshSettings(); refresh = { settingsRefreshed: true }; }
                 catch { refresh = { settingsRefreshed: false, error: 'Settings reload failed' }; }
             }
             if (!live()) return;
-            const root = globalThis as any;
-            await report('status', safeJson({ id: request.id, frontendBuild: BUILD_IDENTITY,
-                hook: root.__snnHookState ?? 'unknown', control: typeof root.__snnDevControl === 'function', ...refresh }));
+            await reportDiagnostic('status', safeJson({ id: request.id, hook: currentHookState(), control: devControlActive(), ...refresh }));
         } else if (request.kind === 'sample' || request.kind === 'dev') {
-            const result = await (globalThis as any).__snnDevControl?.(request, request.kind === 'sample');
-            if (live()) await report('command', safeJson({ id: request.id, result: result ?? { ok: false, error: 'Frontend control unavailable' } }));
+            const result = devControlActive() ? await runDevControl(request, request.kind === 'sample') : { ok: false, error: 'Frontend control unavailable' };
+            if (live()) await reportDiagnostic('command', safeJson({ id: request.id, result }));
         }
     } catch { /* A failed push leaves the caller unconfirmed. */ }
 }

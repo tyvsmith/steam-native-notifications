@@ -26,8 +26,9 @@ function pluginIcon(): any {
 	return null;
 }
 
+// Millennium labels the plugin with millennium.toml's common_name.
 export default definePlugin(() => {
 	const stop = startNativeNotifications();
 	const stopDiagnostics = startMillenniumDiagnostics();
-	return { title: 'Steam Native Notifications', icon: pluginIcon(), content: <SettingsPanel />, onDismount: () => { stopDiagnostics(); stop(); } } as any;
+	return { icon: pluginIcon(), content: <SettingsPanel />, onDismount: () => { stopDiagnostics(); stop(); } };
 });

@@ -222,7 +222,7 @@ end
 check("a failed helper write is reported as a failed install", short_write)
 logged = {}
 executed = {}
-ok, err = pcall(Notify, "T", "b", "", "", "")
+ok, err = pcall(Notify, "T", "b", "", "", "false")
 check("a failed helper install leaves Steam's toast", ok and err == "unavailable", tostring(err))
 check("a failed helper install spawns nothing", #executed == 0, tostring(#executed) .. " commands")
 
@@ -239,7 +239,7 @@ check("the check runs the materialized helper through sh",
 	tostring(helper_checks[1]))
 executed = {}
 local results = {}
-for i = 1, 3 do results[i] = Notify("T", "b", "", "", "") end
+for i = 1, 3 do results[i] = Notify("T", "b", "", "", "false") end
 check("an unready host answers unavailable", results[1] == "unavailable" and results[3] == "unavailable", tostring(results[1]))
 check("an unready host spawns nothing", #executed == 0, tostring(#executed) .. " commands")
 local unready_lines = 0
@@ -249,7 +249,7 @@ end
 check("an unready host is logged once", unready_lines == 1, tostring(unready_lines))
 helper_check = ""
 pcall(plugin.on_load)
-check("a silent check counts as unready", Notify("T", "b", "", "", "") == "unavailable")
+check("a silent check counts as unready", Notify("T", "b", "", "", "false") == "unavailable")
 helper_check = "ready"
 pcall(plugin.on_load)
 
@@ -266,13 +266,14 @@ if executed[1] then
 	check("backgrounded", executed[1]:sub(-1) == "&", executed[1])
 end
 
--- A notification with a route: the friend-message shape.
+-- A notification with a click URL: the friend-message shape.
 executed = {}
-ok = pcall(Notify, "NightFury", "hello", "", "steam://friends/message/76561198257837083", nil, "true")
-check("Notify with a route runs", ok)
+ok = pcall(Notify, "NightFury", "hello", "", "steam://steam-native-notifications/notification/eyJ2IjoxfQ", "true")
+check("Notify with a click URL runs", ok)
 if executed[1] then
-	check("passes the route", executed[1]:find("steam://friends/message/", 1, true) ~= nil, executed[1])
-	check("Linux helper keeps its five positional slots", executed[1]:find("'true'", 1, true) == nil, executed[1])
+	check("passes the URL unchanged",
+		executed[1]:find("'steam://steam-native-notifications/notification/eyJ2IjoxfQ'", 1, true) ~= nil, executed[1])
+	check("Linux helper keeps its four positional slots", executed[1]:find("'true'", 1, true) == nil, executed[1])
 end
 
 -- The body crosses to the helper raw; markup escaping is the helper's job,
@@ -414,26 +415,27 @@ if executed[1] then
 	check("absent title falls back to the app name", executed[1]:find("'Steam'", 1, true) ~= nil, executed[1])
 end
 
--- notify-action's durable Linux activation seam accepts only the versioned
--- click envelope transport and maps it onto Steam's canonical URL grammar.
+-- notify-action's durable Linux activation seam accepts only the canonical
+-- notification URL and passes it through unchanged.
 local encoded = "eyJ2IjoxLCJ0b2tlbiI6IjAwMTEyMjMzNDQ1NTY2Nzc4ODk5YWFiYmNjZGRlZWZmIiwiY2FwdHVyZUFwcElkIjowLCJmYWxsYmFjayI6bnVsbCwiZm9jdXMiOiJtYWluIn0"
 local activation_url = "steam://steam-native-notifications/notification/" .. encoded
-local function notification_url(route)
-	local handle = io.popen(root .. "/tools/notify-action --notification-url '" .. route .. "'")
+local function notification_url(candidate)
+	local handle = io.popen(root .. "/tools/notify-action --notification-url '" .. candidate .. "'")
 	local url = handle:read("*l")
 	handle:close()
 	return url
 end
-check("notification URL: canonical click envelope",
-	notification_url("click:" .. encoded) == activation_url)
-check("notification URL: empty payload is refused", notification_url("click:") == nil)
-check("notification URL: malformed payload is refused", notification_url("click:a/b") == nil)
-check("notification URL: non-click route is refused", notification_url("steam://nav/games") == nil)
+local url_prefix = "steam://steam-native-notifications/notification/"
+check("notification URL: canonical URL passes through",
+	notification_url(activation_url) == activation_url)
+check("notification URL: empty payload is refused", notification_url(url_prefix) == nil)
+check("notification URL: malformed payload is refused", notification_url(url_prefix .. "a/b") == nil)
+check("notification URL: a bare envelope is refused", notification_url("click:" .. encoded) == nil)
+check("notification URL: another Steam URL is refused", notification_url("steam://nav/games") == nil)
 check("notification URL: maximum payload is accepted",
-	notification_url("click:" .. string.rep("a", 8192))
-		== "steam://steam-native-notifications/notification/" .. string.rep("a", 8192))
+	notification_url(url_prefix .. string.rep("a", 8192)) == url_prefix .. string.rep("a", 8192))
 check("notification URL: oversized payload is refused",
-	notification_url("click:" .. string.rep("a", 8193)) == nil)
+	notification_url(url_prefix .. string.rep("a", 8193)) == nil)
 
 -- notify-action's markup escaping: the daemon parses the body as markup, so
 -- what the helper hands notify-send must have &, <, > entity-escaped.
@@ -570,11 +572,11 @@ if gate_dir and gate_dir ~= "" then
 	io.popen("chmod +x '" .. launcher .. "'"):close()
 	io.popen("rm -f '" .. gate_dir .. "/steam-native-notifications/plugin.log'"):close()
 	status = io.popen("container=pressure-vessel SNN_HOST_HELPER= XDG_CACHE_HOME='" .. gate_dir .. "' PATH='" .. bare .. "' "
-		.. root .. "/tools/notify-action 'T i' 'b' '' 'click:abc' >/dev/null 2>&1; echo $?"):read("*l")
+		.. root .. "/tools/notify-action 'T i' 'b' '' 'steam://x' >/dev/null 2>&1; echo $?"):read("*l")
 	local launched = slurp(gate_dir .. "/launched") or "(not launched)"
 	check("rt3 container helper: reruns on the host with its arguments",
 		launched == "--alongside-steam\n--host\n--\nenv\nSNN_HOST_HELPER=1\nsh\n"
-			.. root .. "/tools/notify-action\nT i\nb\n\nclick:abc\n", launched)
+			.. root .. "/tools/notify-action\nT i\nb\n\nsteam://x\n", launched)
 	check("rt3 container helper: returns the host status", status == "3", tostring(status))
 	gate_log = slurp(gate_dir .. "/steam-native-notifications/plugin.log") or "(no log)"
 	check("rt3 container helper: a failed host run is logged",
@@ -703,7 +705,7 @@ printf default
 		.. "/notify-send' '" .. recovery_dir .. "/steam'"):close()
 	local recovery_run = io.popen("NOTIFY_ACTION_RETRY_DELAY=0 XDG_CACHE_HOME='" .. recovery_dir
 		.. "' PATH='" .. recovery_dir .. "':\"$PATH\" " .. root
-		.. "/tools/notify-action 'T' 'b' '' 'click:" .. encoded .. "' ''; echo done")
+		.. "/tools/notify-action 'T' 'b' '' '" .. activation_url .. "'; echo done")
 	if recovery_run then recovery_run:read("*a"); recovery_run:close() end
 	local recovery_args = slurp(recovery_dir .. "/notify-args")
 	check("retry recovery: Quickshell durable hint is restored",
@@ -878,7 +880,7 @@ else
 end
 
 -- A valid click envelope becomes one durable Steam URL argument. The action
--- is attached only for a valid route, and no delivery writes the legacy click
+-- is attached only for a valid URL, and no delivery writes the legacy click
 -- file. Quickshell also receives Omarchy's persistent argv hint; every daemon
 -- controls its own popup lifetime.
 local click_h = io.popen("mktemp -d")
@@ -921,15 +923,14 @@ esac
 		.. "/sed'; ln -s \"$(command -v mv)\" '" .. click_dir .. "/mv'"):close()
 	io.popen("mkdir -p '" .. click_dir .. "/steam-native-notifications'"):close()
 
-	local function run_delivery(route, action)
+	local function run_delivery(url)
 		os.remove(click_dir .. "/notify-args")
 		os.remove(click_dir .. "/steam-count")
 		os.remove(click_dir .. "/steam-args")
 		os.remove(click_dir .. "/steam-done")
 		os.remove(click_dir .. "/steam-native-notifications/.click")
 		local h = io.popen("XDG_CACHE_HOME='" .. click_dir .. "' PATH='" .. click_dir .. "':\"$PATH\" "
-			.. root .. "/tools/notify-action 'T' 'b' '' '" .. route .. "' '" .. (action or "")
-			.. "'")
+			.. root .. "/tools/notify-action 'T' 'b' '' '" .. url .. "'")
 		if h then h:read("*a"); h:close() end
 		local deadline = os.time() + 2
 		while not slurp(click_dir .. "/steam-done") and os.time() < deadline do
@@ -939,7 +940,7 @@ esac
 			slurp(click_dir .. "/steam-args"), slurp(click_dir .. "/steam-native-notifications/.click")
 	end
 
-	local notify_args, steam_count, steam_args, click_file = run_delivery("click:" .. encoded)
+	local notify_args, steam_count, steam_args, click_file = run_delivery(activation_url)
 	check("valid activation: notification is delivered", notify_args ~= nil, tostring(notify_args))
 	check("valid activation: default action is attached",
 		notify_args and notify_args:find("-A\ndefault=Open\n", 1, true) ~= nil, tostring(notify_args))
@@ -958,7 +959,7 @@ esac
 	os.rename(click_dir .. "/steam", click_dir .. "/steam.disabled")
 	os.remove(click_dir .. "/steam-native-notifications/plugin.log")
 	local absent = io.popen("XDG_CACHE_HOME='" .. click_dir .. "' PATH='" .. click_dir .. "' "
-		.. root .. "/tools/notify-action 'T' 'b' '' 'click:" .. encoded .. "' ''; echo done")
+		.. root .. "/tools/notify-action 'T' 'b' '' '" .. activation_url .. "'; echo done")
 	if absent then absent:read("*a"); absent:close() end
 	local absent_log = slurp(click_dir .. "/steam-native-notifications/plugin.log")
 	check("valid activation without steam: refusal is logged",
@@ -967,15 +968,15 @@ esac
 	os.rename(click_dir .. "/steam.disabled", click_dir .. "/steam")
 
 	for _, invalid in ipairs({
-		{ "empty route", "", "" },
-		{ "empty payload", "click:", "" },
-		{ "malformed payload", "click:a/b", "" },
-		{ "shell metacharacters", "click:abc;$(printf injected)`printf injected`", "" },
-		{ "oversized payload", "click:" .. string.rep("a", 8193), "" },
-		{ "non-click route", "steam://nav/games", "" },
-		{ "action without route", "", "media" },
+		{ "empty URL", "" },
+		{ "empty payload", url_prefix },
+		{ "malformed payload", url_prefix .. "a/b" },
+		{ "shell metacharacters", url_prefix .. "abc;$(printf injected)`printf injected`" },
+		{ "oversized payload", url_prefix .. string.rep("a", 8193) },
+		{ "bare envelope", "click:" .. encoded },
+		{ "another Steam URL", "steam://nav/games" },
 	}) do
-		notify_args, steam_count, steam_args, click_file = run_delivery(invalid[2], invalid[3])
+		notify_args, steam_count, steam_args, click_file = run_delivery(invalid[2])
 		check(invalid[1] .. ": notification is preserved", notify_args ~= nil, tostring(notify_args))
 		check(invalid[1] .. ": no action is attached",
 			notify_args and notify_args:find("-A\n", 1, true) == nil, tostring(notify_args))
@@ -993,7 +994,7 @@ case "$*" in
 esac
 ]])
 	gdbus:close()
-	notify_args, steam_count, steam_args = run_delivery("click:" .. encoded)
+	notify_args, steam_count, steam_args = run_delivery(activation_url)
 	check("other daemon: Omarchy argv hint is absent",
 		notify_args and notify_args:find("omarchy-exec-argv", 1, true) == nil, tostring(notify_args))
 	check("other daemon: default action remains",
@@ -1056,7 +1057,7 @@ check("windows: runtime directory lives under LOCALAPPDATA",
 -- Without ffi, Notify must not spawn anything, must clean up its payload
 -- file, must say why, and must not throw.
 local win_result
-ok, win_result = pcall(Notify, "Download Complete", "Aircar is ready", "", "", "")
+ok, win_result = pcall(Notify, "Download Complete", "Aircar is ready", "", "", "false")
 check("windows: Notify runs", ok, win_result)
 check("windows: Notify spawns nothing without ffi", #executed == 0, tostring(#executed) .. " commands")
 check("windows: Notify reports unsupported without ffi", win_result == "unsupported", tostring(win_result))
@@ -1106,8 +1107,8 @@ check("windows+ffi: setup is spawned through CreateProcessW",
 		and ffi_commands[1]:find("powershell.exe", 1, true) ~= nil
 		and ffi_commands[1]:find('-File "' .. win_runtime .. '\\notify-action.ps1" -Setup', 1, true) ~= nil,
 	tostring(ffi_commands[1]))
-local click_payload = "click:eyJ2IjoxfQ"
-ok, win_result = pcall(Notify, "Download Complete", "Aircar is ready", "img", click_payload, "", "true")
+local click_url = "steam://steam-native-notifications/notification/eyJ2IjoxfQ"
+ok, win_result = pcall(Notify, "Download Complete", "Aircar is ready", "img", click_url, "true")
 check("windows+ffi: Notify runs", ok, win_result)
 check("windows+ffi: Notify reports ok", win_result == "ok", tostring(win_result))
 check("windows+ffi: delivery is spawned with an id",
@@ -1124,7 +1125,8 @@ local payload = consume_windows_payload()
 check("windows+ffi: the payload file carries boolean popup suppression",
 	payload ~= nil
 		and payload:find('"title":"Download Complete"', 1, true) ~= nil
-		and payload:find('"route":"' .. click_payload .. '"', 1, true) ~= nil
+		and (payload:find('"url":"' .. click_url .. '"', 1, true) ~= nil
+			or payload:find('"url":"' .. click_url:gsub("/", "\\/") .. '"', 1, true) ~= nil)
 		and payload:find('"suppressPopup":true', 1, true) ~= nil,
 	tostring(payload))
 
@@ -1134,7 +1136,7 @@ for _, case in ipairs({
 	{ "boolean true", true },
 	{ "number one", 1 },
 }) do
-	ok, win_result = pcall(Notify, "Friend Online", "NightFury", "", "", "", case[2])
+	ok, win_result = pcall(Notify, "Friend Online", "NightFury", "", "", case[2])
 	check("windows+ffi: " .. case[1] .. " suppression input is accepted",
 		ok and win_result == "ok", tostring(win_result))
 	payload = consume_windows_payload()
@@ -1181,7 +1183,7 @@ for _, entry in ipairs(logged) do
 end
 check("windows+ffi: a failed focus helper write is logged", ok and focus_failed, tostring(err))
 check("windows+ffi: the notify helper still installs", notify_installed)
-ok, win_result = pcall(Notify, "Download Complete", "Aircar is ready", "", "", "")
+ok, win_result = pcall(Notify, "Download Complete", "Aircar is ready", "", "", "false")
 check("windows+ffi: delivery still runs without the focus helper", ok and win_result == "ok", tostring(win_result))
 consume_windows_payload()
 local before_focus_probe = #ffi_commands
@@ -1244,7 +1246,7 @@ check("macos: runtime directory lives under Library/Caches",
 	tostring(slurp(mac_runtime .. "/plugin.log")))
 
 local mac_result
-ok, mac_result = pcall(Notify, "Download Complete", "Aircar is ready", "", "", "")
+ok, mac_result = pcall(Notify, "Download Complete", "Aircar is ready", "", "", "false")
 check("macos: Notify runs", ok, mac_result)
 check("macos: Notify spawns nothing", #executed == 0, tostring(#executed) .. " commands")
 check("macos: Notify reports unsupported", mac_result == "unsupported", tostring(mac_result))

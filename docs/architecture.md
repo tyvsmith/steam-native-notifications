@@ -129,9 +129,10 @@ candidates), BFS downward collecting every function-valued
   (a voice-chat accept answers the call). A separately verified catalog route
   can still handle the click; without one, the notification remains inert.
 
-A clickable notification crosses the positional RPC's route argument as
-`click:<base64url JSON>`. The helpers expose the same envelope to the OS as
-`steam://steam-native-notifications/notification/<base64url-envelope>`. The version-1
+A clickable notification crosses the positional RPC's url argument as
+`steam://steam-native-notifications/notification/<base64url-envelope>`, built
+by `frontend/click.ts`; both helpers check that one shape and pass it to the OS
+unchanged. The version-1
 envelope contains a cryptographically random 128-bit replay token, capture
 surface appid (`0` for desktop), durable fallback or `null`, and the desktop
 window family (`main` or `chat`) used for replay preparation and platform focus.
@@ -316,10 +317,10 @@ action.
   `notify-send` returns that action. Quickshell additionally receives Quattro's
   fixed argv history hint. Expiry does not synthesize an action.
 - Frontend-backend RPC rides Millennium's `ffi` bridge with positional
-  arguments (`Notify(title, body, image, route, ingame, suppressPopup)`); the retired
-  `callable` transport could not order a multi-key object. A Lua string return
-  has arrived both raw and JSON-quoted across transports — unwrap only what
-  starts with a quote.
+  arguments (`Notify(title, body, image, url, suppressPopup)`), all through
+  `frontend/backend.ts`; the retired `callable` transport could not order a
+  multi-key object. Millennium 3.5+ returns a Lua string as the plain string,
+  and backend.ts decodes each answer once.
 - Settings are per-key values in Millennium's config store (`usePluginConfig`
   in the panel, `pluginConfig`/`subscribePluginConfig` behind `settings()`);
   successful panel writes update the runtime snapshot immediately. CLI writes

@@ -142,13 +142,14 @@ for (const outcome of ['game', 'desktop', 'unknown', 'reject']) {
 	}
 }
 
+// Millennium 3.5+ returns the Lua string itself; a quoted answer is not a host verdict.
 for (const result of ['"desktop"', '"\\u0064esktop"']) {
-	test(`quoted host focus selects desktop: ${result}`, async () => {
+	test(`quoted host focus keeps Steam's selection: ${result}`, async () => {
 		sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 		focusChanged(570);
 		hostFocus = result;
 		await dispatchClick(envelope('steam://friends/message/76561198018634384', 570));
-		expect(events).toEqual(['overlay:0:chat', 'focus:main']);
+		expect(events).toEqual(['overlay:570:chat']);
 	});
 }
 

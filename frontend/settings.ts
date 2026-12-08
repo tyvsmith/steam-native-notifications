@@ -1,38 +1,50 @@
 import { setVerboseDiagnostics } from '../shared/diagnostics';
 import { pluginConfig, subscribePluginConfig } from 'millennium';
-import { createSettingsHost } from '../shared/host';
-import { DEFAULTS, isSettingKey, type Settings } from '../shared/settings';
+import { DEFAULTS, isSettingKey, normalizeSettings, validateSettingsPatch, type Settings } from '../shared/settings';
 export { DEFAULTS } from '../shared/settings';
 export type { Settings } from '../shared/settings';
-export { parseCallableJson } from '../shared/host';
-
-const store = createSettingsHost({
-    getAll: () => pluginConfig.getAll(),
-    set: 'set' in pluginConfig ? (key, value) => pluginConfig.set(key, value as any) : undefined,
-    // Starlight binds direct SDK calls to this plugin, not function references.
-    subscribe: (listener) => subscribePluginConfig(listener),
-});
 
 // Millennium can miss config pushes into the plugin's isolated world. Publish
 // completed reads and writes locally so the panel and delivery use one snapshot.
 let current: Settings = { ...DEFAULTS };
 let revision = 0;
-export const settingsHost = {
-    ...store,
-    async read(): Promise<Settings> {
-        for (let attempt = 0; attempt < 5; attempt++) {
-            const before = revision;
-            const next = await store.read();
-            if (revision === before) { setVerboseDiagnostics(next.verboseDiagnostics); return current = next; }
-        }
-        throw new Error('Settings changed during read; retry the operation');
-    },
-    async write(patch: Partial<Settings>) {
-        const result = await store.write(patch);
-        if (result.ok) { revision++; current = result.value; setVerboseDiagnostics(current.verboseDiagnostics); }
-        return result;
-    },
-};
+
+function publish(next: Settings): Settings {
+	current = next;
+	setVerboseDiagnostics(current.verboseDiagnostics);
+	return current;
+}
+
+/**
+ * Read the whole store. A config event that lands mid-read bumps the revision,
+ * and the read is retried rather than letting the older answer overwrite it.
+ */
+export async function refreshSettings(): Promise<Settings> {
+	for (let attempt = 0; attempt < 5; attempt++) {
+		const before = revision;
+		const next = normalizeSettings(await pluginConfig.getAll());
+		if (revision === before) return publish(next);
+	}
+	throw new Error('Settings changed during read; retry the operation');
+}
+
+/** Validate, write each key, then publish what the store holds. Throws on failure. */
+export async function writeSettings(raw: Partial<Settings>): Promise<Settings> {
+	const patch = validateSettingsPatch(raw);
+	try {
+		for (const [key, value] of Object.entries(patch)) await pluginConfig.set(key, value as any);
+		const next = normalizeSettings(await pluginConfig.getAll());
+		revision++;
+		return publish(next);
+	} catch (error) {
+		throw new Error(`Settings write failed: ${String(error)}`);
+	}
+}
+
+/** Every config change, from any writer. Starlight binds direct SDK calls only. */
+export function subscribeSettings(listener: (key: string, value: unknown) => void): () => void {
+	return subscribePluginConfig(listener);
+}
 
 export function settings(): Settings {
 	return current;
@@ -41,9 +53,8 @@ export function settings(): Settings {
 /** Keep removal and malformed-value behavior aligned with the panel defaults. */
 function absorb(key: string, value: unknown): void {
 	if (isSettingKey(key)) {
-        revision++;
-		current = { ...current, [key]: typeof value === 'boolean' ? value : DEFAULTS[key as keyof Settings] };
-        setVerboseDiagnostics(current.verboseDiagnostics);
+		revision++;
+		publish({ ...current, [key]: typeof value === 'boolean' ? value : DEFAULTS[key] });
 	}
 }
 
@@ -75,15 +86,11 @@ export function loadSettings(): Promise<Settings> {
 async function readSettings(): Promise<Settings> {
 	if (!subscribed) {
 		subscribed = true;
-		settingsHost.subscribe((key, value) => absorb(key, value));
+		subscribePluginConfig((key, value) => absorb(key, value));
 	}
 	for (let attempt = 0; attempt < 5; attempt++) {
 		try {
-			const all = await settingsHost.read();
-			if (all && typeof all === 'object') {
-				for (const [key, value] of Object.entries(all)) absorb(key, value);
-				return current;
-			}
+			return await refreshSettings();
 		} catch {
 			/* store not up yet; retry below */
 		}

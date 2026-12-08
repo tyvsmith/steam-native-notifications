@@ -31,8 +31,8 @@ tools/notify-action --escape-markup 'a < b & c'
 tools/notify-action --daemon-caps
 ```
 
-`--notification-url PAYLOAD` wraps an already encoded envelope; it does not
-validate the envelope or prove delivery. Library artwork comes from Steam's
+`--notification-url URL` prints the URL only if it has the canonical shape; it
+does not decode the envelope or prove delivery. Library artwork comes from Steam's
 cache; remote avatars use bounded curl with Steam loader variables cleared.
 The `image-path` hint lets the daemon retain file-backed artwork. Check daemon
 capabilities before attributing literal markup to extraction.

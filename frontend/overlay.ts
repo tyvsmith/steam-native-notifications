@@ -1,5 +1,5 @@
 import { findModuleExport } from 'millennium';
-import { hostMethod } from './host';
+import { gameHostFocus, type HostFocus } from './backend';
 import { dlog, safeJson } from './log';
 
 /**
@@ -18,7 +18,6 @@ import { dlog, safeJson } from './log';
  * steam://openexternalforpid parser builds.
  */
 let overlayStore: any;
-const gameHostFocus = hostMethod('GameHostFocus');
 
 /**
  * Live game-focus state, from the client's own signal. Steam places toasts by
@@ -80,10 +79,9 @@ export async function currentClickSurface(): Promise<{ runningAppId: number | nu
 			if (!appids.includes(focused)) return null;
 			// Nested Gamescope can retain inner game focus after its host loses
 			// focus. Only a positively identified host may override Steam.
-			let host = 'unknown';
+			let host: HostFocus = 'unknown';
 			try {
-				const result = await gameHostFocus(focused);
-				host = result.startsWith('"') ? JSON.parse(result) : result;
+				host = await gameHostFocus(focused);
 			} catch { /* An unavailable host probe leaves Steam's selection intact. */ }
 			// Even a rejected probe can outlive the focus state it queried.
 			if (focusedOverlayAppId !== focused) return null;

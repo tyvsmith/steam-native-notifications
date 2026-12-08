@@ -1,5 +1,5 @@
 import { createDiagnosticLogger, diagnosticsVerbose } from '../shared/diagnostics';
-import { hostMethod } from './host';
+import { log } from './backend';
 export { LOG_PREFIXES } from './logvocab';
 
 /**
@@ -8,10 +8,8 @@ export { LOG_PREFIXES } from './logvocab';
  * logvocab.ts; renaming a written prefix breaks tools/snn.test.ts until that
  * list follows.
  */
-const logLine = hostMethod('Log');
-
 /** Never throws: diagnostics must not take the notification path down. */
-export const dlog = createDiagnosticLogger(line => logLine(line), diagnosticsVerbose);
+export const dlog = createDiagnosticLogger(log, diagnosticsVerbose);
 
 /**
  * JSON.stringify throws outright on a BigInt, and Steam's decoded values can be

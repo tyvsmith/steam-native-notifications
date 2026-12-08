@@ -201,7 +201,7 @@ function Limit-IconSize([string]$Path) {
 
 $Title = [string]$Payload.title
 $Body = [string]$Payload.body
-$Route = [string]$Payload.route
+$Url = [string]$Payload.url
 $Icon = Limit-IconSize (Resolve-Icon ([string]$Payload.image))
 
 function Esc([string]$Text) { [System.Security.SecurityElement]::Escape($Text) }
@@ -343,10 +343,11 @@ if ($FocusKind) {
 # silently refuses one this plugin registers itself. Steam hands the canonical
 # notification URI to the client's JS, where frontend/steamurl.ts dispatches
 # the envelope.
-# No route means the toast is deliberately inert, mirroring Steam's own.
+# frontend/click.ts builds the URL; it passes through unchanged. No URL means
+# the toast is deliberately inert, mirroring Steam's own.
 $ToastAttrs = ''
-if ($Route -cmatch '\Aclick:([A-Za-z0-9_-]{1,8192})\z') {
-    $ToastAttrs = " activationType=`"protocol`" launch=`"steam://steam-native-notifications/notification/$($Matches[1])`""
+if ($Url -cmatch '\Asteam://steam-native-notifications/notification/[A-Za-z0-9_-]{1,8192}\z') {
+    $ToastAttrs = " activationType=`"protocol`" launch=`"$Url`""
 }
 $ImageXml = ''
 if ($Icon) {

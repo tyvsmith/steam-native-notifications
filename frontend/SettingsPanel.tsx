@@ -8,9 +8,9 @@ import {
 } from 'millennium';
 import { useSettingsActions } from '../shared/settings-actions';
 import { settingsContent } from '../shared/settings-content';
-import { DEFAULTS, settingsHost, type Settings } from './settings';
+import { DEFAULTS, refreshSettings, subscribeSettings, writeSettings, type Settings } from './settings';
 import { loadPlatform } from './platform';
-import type { Platform } from './presentation';
+import type { Platform } from '../shared/settings';
 import { executeDevCommand } from './devfire';
 
 const { useEffect, useState } = React;
@@ -38,17 +38,13 @@ export function SettingsPanel() {
     const { busy, message, error, refresh, run } = useSettingsActions(React);
     useEffect(() => {
         let active = true;
-        const read = () => refresh(() => settingsHost.read(), next => { setValues(next); setReady(true); }, () => setReady(false));
-        const unsubscribe = settingsHost.subscribe(() => { void read(); });
+        const read = () => refresh(refreshSettings, next => { setValues(next); setReady(true); }, () => setReady(false));
+        const unsubscribe = subscribeSettings(() => { void read(); });
         void read();
         void loadPlatform().then(next => { if (active) setPlatform(next); });
         return () => { active = false; unsubscribe(); };
     }, []);
-    const save = async (patch: Partial<Settings>): Promise<Settings> => {
-        const result = await settingsHost.write(patch);
-        if (result.ok === false) throw new Error(result.message);
-        return result.value;
-    };
+    const save = writeSettings;
     const saved = (next: Settings) => { setValues(next); return 'Saved.'; };
     return settingsContent(React, controls, {
         values, platform, disabled: !ready || busy,
