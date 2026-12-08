@@ -18,7 +18,7 @@ const shared = [
 const linux = [
     ['luajit', 'tools/test-backend'],
     [bun, 'test', ...linuxOnly.map(file => `./${file}`)],
-    ...['game-focus', 'gamescope-focus', 'windows-focus-adapter'].map(name => ['luajit', `tools/${name}.test.lua`]),
+    ...['game-focus', 'gamescope-focus', 'wayland-abi', 'windows-focus-adapter'].map(name => ['luajit', `tools/${name}.test.lua`]),
 ];
 const windows = [
     ['powershell.exe', '-NoProfile', '-File', 'tools/test-windows-notify-lifecycle.ps1'],

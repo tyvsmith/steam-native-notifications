@@ -1,22 +1,19 @@
-import { platform } from './backend';
 import type { Platform } from './settings-schema';
 
-const PLATFORM_TIMEOUT_MS = 1500;
-let pending: Promise<Platform> | undefined;
+/** CEF reports the host OS the way Chromium does: "Linux x86_64", "Win32", "MacIntel". */
+export function platformFrom(value: unknown): Platform {
+	if (typeof value !== 'string') return 'unknown';
+	if (value.startsWith('Win')) return 'windows';
+	if (value.startsWith('Linux')) return 'linux';
+	if (value.startsWith('Mac')) return 'macos';
+	return 'unknown';
+}
 
-/** Share one authoritative backend query; allow retries if the backend was unavailable. */
-export function loadPlatform(): Promise<Platform> {
-	if (!pending) {
-		const query = Promise.resolve().then(platform).catch((): Platform => 'unknown');
-		let timer: ReturnType<typeof setTimeout>;
-		const timeout = new Promise<Platform>((resolve) => {
-			timer = setTimeout(() => resolve('unknown'), PLATFORM_TIMEOUT_MS);
-		});
-		pending = Promise.race([query, timeout]).then((value) => {
-			clearTimeout(timer);
-			if (value === 'unknown') pending = undefined;
-			return value;
-		});
+/** The host OS, known synchronously inside Steam's CEF. */
+export function currentPlatform(): Platform {
+	try {
+		return platformFrom(globalThis.navigator?.platform);
+	} catch {
+		return 'unknown';
 	}
-	return pending;
 }

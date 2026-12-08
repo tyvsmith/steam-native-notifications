@@ -16,9 +16,9 @@ export const MILLENNIUM_UPDATES_ROUTE = 'steam://millennium/settings/updates';
  * `steam://openurl/` IS Steam's own `SteamWeb`) live in docs/steam-routing.md.
  * Do not add a rule without a row there.
  *
- * Identity and URL templates are module state (identity.ts, urlstore.ts),
- * loaded once at startup; a rule that needs either and finds it missing
- * returns null rather than a broken URL.
+ * Identity is read from Steam at each call (identity.ts); URL templates are
+ * module state loaded once at startup (urlstore.ts). A rule that needs
+ * either and finds it missing returns null rather than a broken URL.
  */
 
 export type PbValue = number | bigint | string;

@@ -35,9 +35,8 @@ end
 -- Stubbed before the module loads: main.lua captures `millennium` at load time,
 -- so a stub installed afterwards would never be seen. assets.read serves the
 -- real helper from the repo, standing in for the copy packed into the .star.
--- steam_path answers with a throwaway Steam directory; a test that needs a
--- loginusers.vdf writes one there. Empty by default, so Identity falls
--- through to the machine's real candidates exactly as before.
+-- steam_path answers with a throwaway Steam directory, published at load
+-- for the helper.
 local steam_dir = tmp_cache .. "/steam"
 local config_listener
 local pushed_controls = {}
@@ -150,7 +149,6 @@ for _, entry in ipairs(logged) do
 	if entry[1] == "error" then check("no errors at load", false, entry[2]) end
 end
 check("helper installed at load", sawHelper)
-check("Platform reports linux", Platform() == "linux", tostring(Platform()))
 
 local normalized_focus_steam
 package.loaded.game_focus = { query = function(_, _, host) normalized_focus_steam = host.steam; return 'unknown' end }
@@ -291,94 +289,12 @@ if executed[1] then
 	check("quotes shell metacharacters", executed[1]:find("'; touch /tmp/pwned #'", 1, true) ~= nil, executed[1])
 end
 
--- Identity: shape only. The steamid comes from the machine's loginusers.vdf,
--- which this test does not fabricate; present it must be a steamid64, absent
--- the object is simply empty and the frontend routes without one.
-local id_json
-ok, id_json = pcall(Identity)
-check("Identity runs", ok, id_json)
-check("Identity returns JSON", type(id_json) == "string" and id_json:sub(1, 1) == "{", tostring(id_json))
-if type(id_json) == "string" and id_json:find("steamid64") then
-	check("Identity id is a steamid64", id_json:find('"7656119%d%d%d%d%d%d%d%d%d%d"') ~= nil, id_json)
-end
-
--- With a loginusers.vdf under Millennium's steam_path, that file wins over
--- the hard-coded locations (steam_path answers with a trailing slash, as
--- Millennium's Linux build does). Two users, MostRecent on the second.
-io.popen("mkdir -p '" .. steam_dir .. "/config'"):close()
-local vdf = assert(io.open(steam_dir .. "/config/loginusers.vdf", "w"))
-vdf:write([[
-"users"
-{
-	"76561198000000001"
-	{
-		"AccountName"		"first"
-		"MostRecent"		"0"
-	}
-	"76561198000000002"
-	{
-		"AccountName"		"second"
-		"MostRecent"		"1"
-	}
-}
-]])
-vdf:close()
-ok, id_json = pcall(Identity)
-check("Identity reads loginusers.vdf under millennium.steam_path first",
-	ok and id_json == '{"steamid64":"76561198000000002"}', tostring(id_json))
-local identity_fixtures = assert(io.open(root .. "/tools/login-users.fixtures.tsv", "r"))
-for line in identity_fixtures:lines() do
-    local name, expected, text = line:match("^([^\t]+)\t([^\t]+)\t(.*)$")
-    local file = assert(io.open(steam_dir .. "/config/loginusers.vdf", "w"))
-    file:write(text); file:close()
-    local expected_json = expected == "-" and "{}" or ('{"steamid64":"' .. expected .. '"}')
-    check("identity corpus: " .. name, Identity() == expected_json, Identity())
-end
-identity_fixtures:close()
-os.remove(steam_dir .. "/config/loginusers.vdf")
-
 -- The same steam_path answer is published for the helper at load, trimmed
 -- of its trailing slash, as one line in the runtime directory.
 check("load publishes steam_path for the helper",
 	slurp(tmp_cache .. "/steam-native-notifications/steam-dir") == steam_dir .. "\n",
 	tostring(slurp(tmp_cache .. "/steam-native-notifications/steam-dir")))
 
--- With nothing under steam_path, the Linux guesses run native first
--- (~/.steam/steam, then ~/.local/share/Steam), then Steam's Flatpak per-app
--- directory as the host sees it. HOME moves to a throwaway directory so the
--- machine's real loginusers.vdf stays out of it.
-local guess_home = tmp_cache .. "/home"
-os.getenv = function(name)
-	if name == "XDG_CACHE_HOME" then return tmp_cache end
-	if name == "HOME" then return guess_home end
-	return real_getenv(name)
-end
-local function write_loginusers(dir, id)
-	io.popen("mkdir -p '" .. dir .. "/config'"):close()
-	local f = assert(io.open(dir .. "/config/loginusers.vdf", "w"))
-	f:write('"users"\n{\n\t"' .. id .. '"\n\t{\n\t\t"MostRecent"\t\t"1"\n\t}\n}\n')
-	f:close()
-end
-write_loginusers(guess_home .. "/.var/app/com.valvesoftware.Steam/.steam/steam", "76561198000000011")
-ok, id_json = pcall(Identity)
-check("Identity falls back to the Flatpak per-app ~/.steam/steam",
-	ok and id_json == '{"steamid64":"76561198000000011"}', tostring(id_json))
-write_loginusers(guess_home .. "/.var/app/com.valvesoftware.Steam/.local/share/Steam", "76561198000000012")
-ok, id_json = pcall(Identity)
-check("Identity prefers the Flatpak per-app ~/.local/share/Steam",
-	ok and id_json == '{"steamid64":"76561198000000012"}', tostring(id_json))
-write_loginusers(guess_home .. "/.local/share/Steam", "76561198000000013")
-ok, id_json = pcall(Identity)
-check("Identity prefers a native ~/.local/share/Steam over the Flatpak ones",
-	ok and id_json == '{"steamid64":"76561198000000013"}', tostring(id_json))
-write_loginusers(guess_home .. "/.steam/steam", "76561198000000014")
-ok, id_json = pcall(Identity)
-check("Identity prefers a native ~/.steam/steam over everything but steam_path",
-	ok and id_json == '{"steamid64":"76561198000000014"}', tostring(id_json))
-os.getenv = function(name)
-	if name == "XDG_CACHE_HOME" then return tmp_cache end
-	return real_getenv(name)
-end
 
 -- Config notifications carry their own request value; no mailbox reads.
 local push_id = "12345678-1234-1234-1234-123456789abc"
@@ -1005,17 +921,16 @@ else
 end
 
 -- ---------------------------------------------------------------------------
--- The Windows branch. main.lua reads the platform off package.config's first
--- character at load, so the module is loaded a second time under a Windows
--- configuration: the runtime directory moves under %LOCALAPPDATA%, no helper
+-- The Windows branch. main.lua reads the platform off LuaJIT's jit.os at
+-- load, so the module is loaded a second time under a planted jit table: the runtime directory moves under %LOCALAPPDATA%, no helper
 -- is materialized, and Notify refuses in the log instead of spawning `sh`.
 -- Backslashes are ordinary filename characters on Linux, so every joined
 -- path is exercised for real inside tmp_cache (as entries whose names
 -- contain backslashes). Globals from the second load replace the first's;
 -- nothing below needs the POSIX ones.
 -- ---------------------------------------------------------------------------
-local posix_config = package.config
-package.config = "\\\n;\n?\n!\n-\n"
+local real_jit = jit
+jit = { os = "Windows" }
 local win_local = tmp_cache .. "/winlocal"
 os.getenv = function(name)
 	if name == "LOCALAPPDATA" then return win_local end
@@ -1101,7 +1016,6 @@ executed = {}
 local win_ffi_plugin = dofile(root .. "/backend/main.lua")
 ok, err = pcall(win_ffi_plugin.on_load)
 check("windows+ffi: on_load runs", ok, err)
-check("windows+ffi: Platform reports windows", Platform() == "windows", tostring(Platform()))
 check("windows+ffi: setup is spawned through CreateProcessW",
 	#ffi_commands == 1
 		and ffi_commands[1]:find("powershell.exe", 1, true) ~= nil
@@ -1192,84 +1106,37 @@ check("windows+ffi: host focus spawns nothing without its helper", #ffi_commands
 package.preload["ffi"] = nil
 package.loaded.ffi = real_ffi
 
--- Identity: only millennium.steam_path is consulted (no ~/.steam guesses),
--- joined with backslashes under the stub's trailing-slash answer.
-local win_vdf = assert(io.open(steam_dir .. "\\config\\loginusers.vdf", "w"))
-win_vdf:write('"users"\n{\n\t"76561198000000003"\n\t{\n\t\t"MostRecent"\t\t"1"\n\t}\n}\n')
-win_vdf:close()
-ok, id_json = pcall(Identity)
-check("windows: Identity reads loginusers.vdf under steam_path",
-	ok and id_json == '{"steamid64":"76561198000000003"}', tostring(id_json))
-
-package.config = posix_config
-
 -- ---------------------------------------------------------------------------
--- The macOS branch. package.config says "/" there too, so main.lua asks
--- LuaJIT's jit.os; a jit table answering OSX is planted for a third load. HOME moves to a throwaway directory: the runtime directory
--- lands under ~/Library/Caches, delivery is refused the way Windows is (the
--- sh helper has no notify-send to call), and Identity reads
--- ~/Library/Application Support/Steam when steam_path answers the app
--- bundle's MacOS directory, which holds no config/.
+-- Any other OS (here OSX) is unsupported: load says so once as an error,
+-- materializes no helper, and Notify answers "unsupported" without spawning,
+-- so Steam keeps its own toasts.
 -- ---------------------------------------------------------------------------
-local mac_home = tmp_cache .. "/machome"
-io.popen("mkdir -p '" .. mac_home .. "'"):close()
-local mac_support = mac_home .. "/Library/Application Support/Steam"
-steam_dir = mac_support .. "/Steam.AppBundle/Steam/Contents/MacOS"
-local real_jit = jit
 jit = { os = "OSX" }
-os.getenv = function(name)
-	if name == "HOME" then return mac_home end
-	if name == "XDG_CACHE_HOME" then return nil end
-	return real_getenv(name)
-end
-local mac_runtime = mac_home .. "/Library/Caches/steam-native-notifications"
-
 logged = {}
 executed = {}
-local mac_plugin = dofile(root .. "/backend/main.lua")
-ok, err = pcall(mac_plugin.on_load)
-check("macos: on_load runs", ok, err)
-check("macos: Platform reports macos", Platform() == "macos", tostring(Platform()))
-
-local mac_platform, mac_unsupported, mac_helper = false, false, false
+local other_plugin = dofile(root .. "/backend/main.lua")
+ok, err = pcall(other_plugin.on_load)
+check("unsupported: on_load runs", ok, err)
+local other_named, other_helper = 0, false
 for _, entry in ipairs(logged) do
-	if entry[2]:find("platform: macos", 1, true) then mac_platform = true end
-	if entry[1] == "error" and entry[2]:find("not implemented on macos", 1, true) then mac_unsupported = true end
-	if entry[2]:find("helper: ", 1, true) then mac_helper = true end
+	if entry[1] == "error" and entry[2]:find("unsupported platform: OSX", 1, true) then other_named = other_named + 1 end
+	if entry[2]:find("helper", 1, true) then other_helper = true end
 end
-check("macos: load names the platform", mac_platform)
-check("macos: load reports delivery unsupported as an error", mac_unsupported)
-check("macos: no helper is materialized", not mac_helper)
-check("macos: runtime directory lives under Library/Caches",
-	slurp(mac_runtime .. "/plugin.log") ~= nil
-		and slurp(mac_runtime .. "/plugin.log"):find("platform: macos runtime: " .. mac_runtime, 1, true) ~= nil,
-	tostring(slurp(mac_runtime .. "/plugin.log")))
-
-local mac_result
-ok, mac_result = pcall(Notify, "Download Complete", "Aircar is ready", "", "", "false")
-check("macos: Notify runs", ok, mac_result)
-check("macos: Notify spawns nothing", #executed == 0, tostring(#executed) .. " commands")
-check("macos: Notify reports unsupported", mac_result == "unsupported", tostring(mac_result))
-local mac_dropped = false
+check("unsupported: load logs the OS once as an error", other_named == 1, tostring(other_named))
+check("unsupported: no helper is materialized", not other_helper)
+local other_results = {}
+for i = 1, 2 do
+	ok, other_results[i] = pcall(Notify, "Download Complete", "Aircar is ready", "", "", "false")
+end
+check("unsupported: Notify reports unsupported", ok and other_results[1] == "unsupported" and other_results[2] == "unsupported", tostring(other_results[1]))
+check("unsupported: Notify spawns nothing", #executed == 0, tostring(#executed) .. " commands")
+other_named = 0
 for _, entry in ipairs(logged) do
-	if entry[1] == "error" and entry[2]:find("unsupported platform: macos", 1, true) then mac_dropped = true end
+	if entry[2]:find("unsupported platform", 1, true) then other_named = other_named + 1 end
 end
-check("macos: dropped notification is logged", mac_dropped)
-
--- Identity: steam_path answers the bundle (no config/ there), so the
--- Application Support data directory is the one that answers.
-io.popen("mkdir -p '" .. mac_support .. "/config'"):close()
-local mac_vdf = assert(io.open(mac_support .. "/config/loginusers.vdf", "w"))
-mac_vdf:write('"users"\n{\n\t"76561198000000004"\n\t{\n\t\t"MostRecent"\t\t"1"\n\t}\n}\n')
-mac_vdf:close()
-ok, id_json = pcall(Identity)
-check("macos: Identity reads loginusers.vdf under Library/Application Support",
-	ok and id_json == '{"steamid64":"76561198000000004"}', tostring(id_json))
-check("macos: load publishes the bundle steam_path for the helper",
-	slurp(mac_runtime .. "/steam-dir") == steam_dir .. "\n", tostring(slurp(mac_runtime .. "/steam-dir")))
+check("unsupported: delivery does not log per notification", other_named == 1, tostring(other_named))
 
 jit = real_jit
-steam_dir = tmp_cache .. "/steam"
 
 -- ---------------------------------------------------------------------------
 -- A fourth load, Linux again, with XDG_CACHE_HOME set but empty. The base

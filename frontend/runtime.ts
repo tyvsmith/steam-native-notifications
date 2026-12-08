@@ -1,8 +1,8 @@
 import { dismissalFromTree } from './dismiss';
-import { identity, notify } from './backend';
+import { notify } from './backend';
 import { encodeClickEnvelope, focusKindFor, newClickToken, steamNotificationUrl } from './click';
 import { typeName } from './generated/notifications';
-import { setIdentity } from './identity';
+import { steamId } from './identity';
 import { notificationFromTree, type DecodedNotification } from './notification';
 import { dlog, safeJson } from './log';
 import { trackOverlayFocus } from './overlay';
@@ -16,7 +16,7 @@ import { loadSettings, settings, settingsLoaded, settingsReady } from './setting
 import { loadUrlTemplates } from './urlstore';
 import { splitToastText } from './toasttext';
 import { presentationFor } from './presentation';
-import { loadPlatform } from './platform';
+import { currentPlatform } from './platform';
 
 /**
  * Steam draws every notification as its own CEF popup window, named
@@ -48,6 +48,7 @@ const MANAGER_RETRY_LIMIT = 60; // ~30s, covers a cold Steam start
 
 /** Toast names already sent, so a re-fired callback cannot double-notify. */
 const delivered = new Set<string>();
+let identityReported = false;
 const registrations: Registration[] = [];
 
 function routeFor(notification: DecodedNotification): string | null {
@@ -115,6 +116,10 @@ async function deliverToast(win: Window, toast: Toast, text: string): Promise<vo
 	const { name, captureAppId } = toast;
 	if (delivered.has(name)) return;
 	delivered.add(name);
+	if (!identityReported) {
+		identityReported = true;
+		dlog(`identity: ${steamId() ? 'present' : 'absent'} at first toast`);
+	}
 	// One walk to the toast's portal serves dismissal, decode and replay.
 	let tree: ToastTree | null = null;
 	try { tree = toastTree(win); } catch { /* an unreadable tree still delivers */ }
@@ -192,9 +197,8 @@ async function deliverToast(win: Window, toast: Toast, text: string): Promise<vo
 			dlog(`click envelope failed for ${name}: (enable verboseDiagnostics for details)`, () => `click envelope failed for ${name}: ${(e as Error)?.message ?? e}`);
 		}
 	}
-	// Normal delivery never waits for a platform probe.
 	if (policy.sendNative && (overlayCtx ? snapshot.notificationCenterOnlyInGame : snapshot.notificationCenterOnlyOutsideGame)) {
-		policy = presentationFor(snapshot, captureAppId, await loadPlatform());
+		policy = presentationFor(snapshot, captureAppId, currentPlatform());
 	}
 	dlog(
         `toast ${name} -> ${safeJson({ type, kind, replayable, click: Boolean(clickUrl), ...policy })}` +
@@ -218,15 +222,6 @@ async function deliverToast(win: Window, toast: Toast, text: string): Promise<vo
 		if (!dismiss) { dlog(`toast ${name} left open: native dismissal unavailable`); return; }
 		try { if (!win.closed) dismiss(); }
 		catch (e) { dlog(`could not dismiss ${name}: (enable verboseDiagnostics for details)`, () => `could not dismiss ${name}: ${(e as Error)?.message ?? e}`); }
-	}
-}
-
-async function loadIdentity(): Promise<void> {
-	try {
-		const id = setIdentity(await identity());
-		dlog('identity: loaded', () => `identity: steamid64=${id ?? '(none)'}`);
-	} catch (e) {
-		dlog(`identity failed: (enable verboseDiagnostics for details)`, () => `identity failed: ${(e as Error)?.message ?? e}`);
 	}
 }
 
@@ -277,8 +272,7 @@ function installHook(attempt: number = 0): void {
 
 export function startNativeNotifications(): () => void {
 	void loadSettings();
-	void loadPlatform();
-	void loadIdentity();
+	dlog(`identity: ${steamId() ? 'present' : 'absent'} at load; platform: ${currentPlatform()}`);
 	void loadUrlTemplates().then((summary) => dlog('url templates: loaded', () => `url templates: ${summary}`));
 	trackOverlayFocus();
 	installHook();

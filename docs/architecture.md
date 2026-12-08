@@ -186,6 +186,10 @@ without persisting a closure or a plugin route file.
   `backend/focus/gamescope.lua`
 - Read window state in `backend/focus/wayland.lua` through Millennium's embedded
   LuaJIT and system `libwayland-client.so.0`; no game policy, Python, or helper process
+- Check the libwayland ABI once before first use: library, symbols, struct
+  sizes, interface names, versions and message counts. A mismatch logs
+  `focus: wayland unavailable: <reason>` once and focus stays `unknown` all
+  session. A changed dispatcher signature is undetectable
 - Bind version 1 of `zwlr_foreign_toplevel_manager_v1` on a separate connection
   with a 500ms event deadline; never activate a window through Wayland
 - Override Steam with desktop only when one Gamescope process belongs to the
@@ -196,6 +200,8 @@ without persisting a closure or a plugin route file.
   compositors; X11, GNOME, and KDE providers remain unsupported
 - Keep Windows ownership detection in `tools/game-focus.ps1`, called by the
   backend with a two-second deadline
+- `GameHostFocus` blocks the Lua backend while it runs: at most 2000ms on
+  Windows, 500ms on Wayland
 - Corroborate Steam's process records with executable paths, creation times,
   and live ancestry under the selected Steam installation; reject conflicting
   overlay ownership and changes to foreground or process identity during discovery
@@ -257,8 +263,10 @@ appends there too when it refuses a platform:
 | `replay: invoke <name> onClick@D age=Ns` then `-> returned without throwing` | the click ran |
 | `replay: invoke ... -> no stash entry / THREW ...` | why exact replay did not run |
 | `focus: raised kind=<main\|chat> ... target=...` | Windows pulsed the selected Steam window after dispatch |
-| `platform: <linux\|macos\|windows> [flatpak: <id>] runtime: <dir>` | the backend's answer at load; `docs/platforms.md` |
-| `unsupported platform: <os> delivery is not implemented, notification dropped` | the backend refused to spawn (macOS) |
+| `platform: <linux\|windows\|os> runtime: <dir>` | the backend's answer at load (from `jit.os`); `docs/platforms.md` |
+| `unsupported platform: <os> -- Steam keeps its own toasts` | logged once at load on any other OS; `Notify` answers `unsupported` |
+| `platform: <linux\|windows>` / `identity: <present\|absent> at load\|first toast` | the frontend's platform (from `navigator.platform`) and whether Steam had the signed-in user yet |
+| `focus: wayland unavailable: <reason>` | the libwayland ABI check failed once; host focus is `unknown` all session, delivery unaffected |
 | `notify-action: unsupported platform ...` / `notify-action: notify-send not found ...` | the helper refused before delivery |
 | `helper unavailable: missing: <tools> -- Steam keeps its own toasts` | load-time `notify-action --check` found the host lacking `notify-send`, `gdbus` or `curl`; `Notify` answers `unavailable` all session |
 | `focus helper install FAILED ... host focus disabled` | Windows could not write `game-focus.ps1`; delivery still runs, host focus answers `unknown` |

@@ -11,7 +11,7 @@ own click handling; `docs/notification-types.md` maps type numbers to names;
 `docs/regeneration.md` records the catalog/schema restoration procedure;
 `docs/platforms.md` is the platform support matrix (Linux native shipped;
 Flatpak paths ready, host unsupported; Windows canonical activation validated
-programmatically in one VM; macOS refuses to deliver, loudly)
+programmatically in one VM; any other OS keeps Steam's toasts)
 and the delivery plan for each.
 
 ## State

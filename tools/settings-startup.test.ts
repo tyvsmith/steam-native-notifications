@@ -16,7 +16,7 @@ mock.module('millennium', () => ({
 	ffi: (name: string) => (...args: string[]) => {
 		if (name === 'Notify') { notifications.push(args); return Promise.resolve('ok'); }
 		if (name === 'Log') logs.push(args[0]!);
-		return Promise.resolve(name === 'Platform' ? 'linux' : '{}');
+		return Promise.resolve('{}');
 	},
 }));
 Reflect.set(globalThis, 'window', { setInterval: () => 1, clearInterval() {} });

@@ -266,8 +266,8 @@ ClipDownloaded is 24.
 | 28 PlaytestInvite | store + `account/gatedaccess?appid=<appid>` (registry `v`) | `appid` |
 | 29 TradeReversal | community + `my/tradehistory` (`Vt`) | — |
 
-`<me64>` is the current user's steamid64; the backend reads it from
-`loginusers.vdf` (`MostRecent "1"`). Base URLs come from
+`<me64>` is the current user's steamid64; `frontend/identity.ts`
+reads it from Steam's `App.m_CurrentUser.strSteamID` at each click. Base URLs come from
 `SteamClient.URL.GetSteamURLList` at plugin startup — the same source Steam's
 own `TS.COMMUNITY_BASE_URL` / `STORE_BASE_URL` / `HELP_BASE_URL` are filled
 from.

@@ -80,14 +80,13 @@ Windows were not tested in this pass.
 | platform | status | delivery | click |
 |---|---|---|---|
 | Linux, native Steam (64-bit client) | **shipped**, through the host relay above; Quattro history clicks observed with Steam running and fully stopped; user-reported Quickshell live-banner and restart-survival clicks on 2026-09-10; final-candidate gameplay/session acceptance open | `notify-send` to the FreeDesktop daemon | live `default` action launches the canonical Steam URL; Quickshell persists the fixed argv for exact replay or durable fallback |
-| Linux, Flatpak Steam | paths ready; the host is unsupported by Millennium | same helper; inside the sandbox libnotify routes through the notification portal (plan) | canonical URL; portal action semantics unverified |
-| macOS | backend paths ready; delivery refused, loudly | terminal-notifier `-execute` (plan) | `-execute` opens the canonical Steam URL (plan) |
+| Linux, Flatpak Steam | unsupported by Millennium; the backend runs as on native Linux | same helper; inside the sandbox libnotify routes through the notification portal (plan) | canonical URL; portal action semantics unverified |
+| macOS | unsupported; Steam keeps its own toasts | terminal-notifier `-execute` (plan) | `-execute` opens the canonical Steam URL (plan) |
 | Windows | **shipped**, EXPERIMENTAL; canonical activation and fallback observed through protocol invocation; Millennium-host human clicks and physical fullscreen acceptance open | WinRT toast via notify-action.ps1 (Windows PowerShell 5.1, no vendored binary): branding, artwork, re-encode | canonical notification URL; exact replay or durable live-focus fallback, then one-shot route-aware focus |
 
-Refused (macOS today) means: the backend loads, logs `desktop delivery is
-not implemented on <platform>` at load and `unsupported platform: <platform>
-delivery is not implemented, notification dropped` per toast, and `Notify`
-answers `"unsupported"`. Nothing is delivered and nothing is silent.
+Unsupported (any OS but Linux and Windows) means: the backend loads, logs
+`unsupported platform: <os>` once at load, materializes no helper, and
+`Notify` answers `"unsupported"`, so Steam keeps its own toast.
 
 **Shipped:** when replacing Steam's toast with native delivery, the frontend
 closes it only after `Notify` answers `"ok"` (frontend/index.tsx). This acknowledges
@@ -100,8 +99,8 @@ before unification; the current-path measurements below define the tested scope.
 
 ## What differs per platform
 
-The frontend runs inside Steam's CEF and reads the backend's `Platform()`
-answer for Windows-only presentation controls. The positional `Notify` RPC
+The frontend runs inside Steam's CEF and reads `navigator.platform`
+(frontend/platform.ts) for Windows-only presentation controls. The positional `Notify` RPC
 carries `title body image url suppressPopup`. Windows receives a JSON
 payload with a boolean `suppressPopup`; the POSIX helper takes the first four
 arguments and ignores Windows presentation preferences. Runtime files live
@@ -109,11 +108,10 @@ in one directory per platform.
 
 | piece | Linux | Linux, inside Steam's Flatpak sandbox | macOS | Windows |
 |---|---|---|---|---|
-| detection | `package.config` first char `/`, no `jit.os == "OSX"` | as Linux, plus `FLATPAK_ID` set | `jit.os == "OSX"`, else the SystemVersion.plist probe | `package.config` first char `\` |
-| runtime directory | `$XDG_CACHE_HOME/steam-native-notifications` (`~/.cache/...`) | `$XDG_CACHE_HOME` is `~/.var/app/com.valvesoftware.Steam/cache` there, so `.../cache/steam-native-notifications` | `~/Library/Caches/steam-native-notifications` | `%LOCALAPPDATA%\steam-native-notifications` |
+| detection | `jit.os == "Linux"` | as Linux | `jit.os == "OSX"`: unsupported | `jit.os == "Windows"` |
+| runtime directory | `$XDG_CACHE_HOME/steam-native-notifications` (`~/.cache/...`) | `$XDG_CACHE_HOME` is `~/.var/app/com.valvesoftware.Steam/cache` there, so `.../cache/steam-native-notifications` | `~/.cache/steam-native-notifications`, log only | `%LOCALAPPDATA%\steam-native-notifications` |
 | `millennium.steam_path()` | `~/.steam/steam/` | `~/.steam/steam/` (resolves inside the sandbox) | `~/Library/Application Support/Steam/Steam.AppBundle/Steam/Contents/MacOS` | `HKCU\Software\Valve\Steam\SteamPath` |
-| Steam data guesses, after `steam_path()` | `~/.steam/steam`, `~/.local/share/Steam`, then `~/.var/app/com.valvesoftware.Steam/{.local/share/Steam,.steam/steam}` | the same list; `$HOME`-relative entries resolve through `--persist=.` | `~/Library/Application Support/Steam` | none: the registry is the only source |
-| helper spawn | `sh <helper> ... >/dev/null 2>&1 &` | same | same call would work; refused until the helper has a macOS branch | `ffi` `CreateProcessW` with `CREATE_NO_WINDOW`, payload in a `<id>.notify` file |
+| helper spawn | `sh <helper> ... >/dev/null 2>&1 &` | same | none | `ffi` `CreateProcessW` with `CREATE_NO_WINDOW`, payload in a `<id>.notify` file |
 | helper | `tools/notify-action` (POSIX sh, notify-send) | same, through the portal | Darwin branch of the same sh, terminal-notifier (plan) | `tools/notify-action.ps1` (WinRT toast), no vendored binary |
 | desktop entry / app identity | `steam` | `com.valvesoftware.Steam` | the sending bundle's identity | registry-only AUMID under HKCU, icon extracted from the user's steam.exe |
 | log | `<runtime>/plugin.log`; Millennium's loader lines in `~/.steam/steam/logs/console-linux.txt` | `<runtime>/plugin.log` in the per-app cache | `<runtime>/plugin.log` | `<runtime>\plugin.log` |
@@ -127,39 +125,20 @@ rewritten at each load, removed when there is no answer), request-scoped
 and on Windows `<id>.notify` payload files (helper-consumed), `steam.ico`
 (the extracted branding icon) and `.wpn-backoff` (the platform-wedge
 back-off stamp). `tools/test-backend` loads the backend under Linux,
-Windows (with and without a stubbed ffi) and macOS configurations, and
+Windows (with and without a stubbed ffi) and unsupported-OS configurations, and
 asserts every row above that the backend owns.
 
 ### How the platform is detected
 
-- **Windows:** `package.config`'s first line is the directory separator, `\`
-  on Windows and `/` elsewhere; LuaJIT sets it like PUC Lua. **Verified:**
-  [Lua 5.2 manual](https://www.lua.org/manual/5.2/manual.html#pdf-package.config),
-  [LuaJIT lib_package.c](https://github.com/LuaJIT/LuaJIT/blob/v2.1/src/lib_package.c).
-- **macOS:** `jit.os` is `"OSX"`. `jit.os` "Contains the target OS name:
-  "Windows", "Linux", "OSX", "BSD", "POSIX" or "Other"". **Verified:**
-  [LuaJIT jit.* library](https://luajit.org/ext_jit.html). Millennium's Lua
-  host is LuaJIT and calls `luaL_openlibs`, which opens the `jit` library
-  (the JIT compiler itself is switched off by default; the table stays).
-  **Verified:**
-  [src/lua_host/main.cc](https://github.com/SteamClientHomebrew/Millennium/blob/main/src/lua_host/main.cc)
-  (`#include <luajit.h>`, `luaL_openlibs(L)`, `luaJIT_setmode(... LUAJIT_MODE_OFF)`).
-  **Unverified:** that the `jit` global reaches a plugin's `main.lua` on a
-  macOS install; the backend falls back to opening
-  `/System/Library/CoreServices/SystemVersion.plist`, which every macOS
-  carries and no Linux does (a convention, not a documented contract:
-  **unverified** as documentation, and untested because the test runner
-  cannot create it). `tools/test-backend` plants a `jit` table for the macOS
-  load. If both signals fail, the backend spawns the sh helper, which refuses
-  on `uname -s` = `Darwin` with its own `plugin.log` line, so the failure is
-  still loud.
-- **Linux:** neither of the above. A BSD running Steam through Linux
-  emulation reports as Linux, which is what its Steam is.
-- **Flatpak sandbox:** flatpak sets `FLATPAK_ID` inside an app's sandbox
-  (the per-app directory is `~/.var/app/$FLATPAK_ID`). **Verified:**
-  [Sandbox Permissions](https://docs.flatpak.org/en/latest/sandbox-permissions.html).
-  Logged in the load line (`platform: linux flatpak: com.valvesoftware.Steam
-  runtime: ...`); the helper uses it for the desktop-entry name.
+- The backend reads LuaJIT's `jit.os` once at load: `"Windows"` and
+  `"Linux"` are supported, anything else is unsupported. `jit.os` "Contains
+  the target OS name: "Windows", "Linux", "OSX", "BSD", "POSIX" or "Other"".
+  **Verified:** [LuaJIT jit.* library](https://luajit.org/ext_jit.html).
+  Millennium's Lua host is LuaJIT and calls `luaL_openlibs`, which opens the
+  `jit` library. **Verified:**
+  [src/lua_host/main.cc](https://github.com/SteamClientHomebrew/Millennium/blob/main/src/lua_host/main.cc).
+- Flatpak Steam reports as Linux; the helper reads `FLATPAK_ID` itself for
+  the desktop-entry name.
 - Millennium's Lua API has no platform call; `millennium` exposes `ready`,
   `version`, `steam_path`, `get_install_path`, `call_frontend_method`,
   `cmp_version`, `is_plugin_enabled`, `config.*`, `assets.read`. `utils`
@@ -376,11 +355,9 @@ Windows and Linux sections only. **Verified:**
 build (`Steam.AppBundle` in `filesystem.cc`, `Steam.app/Contents/MacOS/steam_osx`
 in `environment.cc`; the two files disagree on the bundle name).
 
-What the backend does today on macOS: detects the platform, logs
-`platform: macos runtime: /Users/<user>/Library/Caches/steam-native-notifications`,
-publishes `steam-dir`, reports delivery as not implemented, refuses each
-toast with `unsupported platform: macos`, and answers `"unsupported"`.
-`Identity` finds `loginusers.vdf` under `~/Library/Application Support/Steam/config/`.
+What the backend does today on macOS: logs `unsupported platform: OSX`
+once at load and answers `"unsupported"`; Steam keeps its own toasts. The
+macOS-specific backend paths were removed; this plan would restore them.
 
 ### Paths
 
@@ -445,8 +422,8 @@ marked.
 ### Shape
 
 ```
-backend/main.lua      spawn_helper: sh <helper> ... & (as on Linux; IS_MACOS
-                      stops refusing once the helper has its branch)
+backend/main.lua      accept jit.os "OSX"; spawn_helper: sh <helper> ... & as on
+                      Linux, runtime directory under ~/Library/Caches
 tools/notify-action   Darwin branch after the seams: resolve the icon as now,
                       then <app>/Contents/MacOS/terminal-notifier
                         -title -message -contentImage <icon>

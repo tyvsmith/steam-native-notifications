@@ -5,7 +5,7 @@ import {
 } from 'millennium';
 import { sampleCommand } from './devcommand';
 import { executeDevCommand } from './devfire';
-import { loadPlatform } from './platform';
+import { currentPlatform } from './platform';
 import { useSettingsActions } from './settings-actions';
 import {
     preferenceDefaults, preferencePatch, settingDisabled, SETTINGS_SCHEMA, visibleSettings,
@@ -30,19 +30,17 @@ const DELIVERY_OPTIONS = [
 const SAMPLE_RAN = 'Steam ran the sample command. Notification capture, delivery and banner visibility have not been confirmed.';
 
 export function SettingsPanel() {
-    const [platform, setPlatform] = useState<Platform>('unknown');
+    const platform: Platform = currentPlatform();
     const [values, setValues] = useState<Settings>({ ...DEFAULTS });
     const [ready, setReady] = useState(false);
     const { busy, message, error, refresh, run } = useSettingsActions(React);
     // One subscription re-reads the whole store, so every row stays consistent
     // with the policy that spans rows, whoever wrote the change.
     useEffect(() => {
-        let active = true;
         const read = () => refresh(refreshSettings, next => { setValues(next); setReady(true); }, () => setReady(false));
         const unsubscribe = subscribeSettings(() => { void read(); });
         void read();
-        void loadPlatform().then(next => { if (active) setPlatform(next); });
-        return () => { active = false; unsubscribe(); };
+        return unsubscribe;
     }, []);
 
     const disabled = !ready || busy;

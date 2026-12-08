@@ -24,12 +24,7 @@ test('notify passes five positional arguments and decodes the acknowledgement on
 	for (const reply of ['"ok"', undefined, null, 'OK']) { replies.Notify = reply; expect(await backend.notify('', '', '', '', false)).toBe('unavailable'); }
 });
 
-test('identity, platform and host focus decode to their domains', async () => {
-	replies.Identity = '{"steamid64":"76561198000000001"}';
-	expect(await backend.identity()).toBe('76561198000000001');
-	for (const reply of ['{}', '{"steamid64":null}', 'broken', undefined]) { replies.Identity = reply; expect(await backend.identity()).toBeNull(); }
-	for (const reply of ['linux', 'windows', 'macos']) { replies.Platform = reply; expect(await backend.platform()).toBe(reply as any); }
-	for (const reply of ['"linux"', 'other', undefined]) { replies.Platform = reply; expect(await backend.platform()).toBe('unknown'); }
+test('host focus decodes to its domain', async () => {
 	for (const reply of ['game', 'desktop']) { replies.GameHostFocus = reply; expect(await backend.gameHostFocus(570)).toBe(reply as any); }
 	replies.GameHostFocus = 'maybe'; expect(await backend.gameHostFocus(570)).toBe('unknown');
 	expect(calls.at(-1)).toEqual({ method: 'GameHostFocus', args: [570] });
