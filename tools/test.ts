@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs';
 const bun = process.execPath;
 const root = import.meta.dir + '/..';
 const linuxOnly = ['tools/wayland-focus-protocol.test.ts'];
-const suites = [...new Bun.Glob('{tools,shared}/*.test.ts').scanSync(root)].sort().filter(file => !linuxOnly.includes(file));
+// Glob answers with the platform's separator; the lists here use '/'.
+const suites = [...new Bun.Glob('{tools,shared}/*.test.ts').scanSync(root)].map(file => file.replaceAll('\\', '/')).sort().filter(file => !linuxOnly.includes(file));
 const mocked = suites.filter(file => readFileSync(`${root}/${file}`, 'utf8').includes('mock.module('));
 const shared = [
     [bun, 'test', ...suites.filter(file => !mocked.includes(file)).map(file => `./${file}`)],
