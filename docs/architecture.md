@@ -63,7 +63,8 @@ kitsune-notifications plugin uses, which is the only reason to trust it.
 
 The popup exists before it paints, so delivery polls for text (~1.2s) rather
 than trusting a settle delay. Each popup name delivers at most once. Delivery
-uses one settings snapshot per captured surface. The default-on
+uses one settings snapshot per captured surface; a toast painted before the
+first settings load stashes its handler, then waits for that load. The default-on
 `integrationEnabled` master disables OS delivery and preserves Steam when off,
 without modifying the saved context preferences. The panel disables
 dependent controls and its test button while the master is off. Developer
@@ -227,7 +228,7 @@ A formatter or logging transport failure never interrupts delivery.
 
 All in `~/.cache/steam-native-notifications/plugin.log` (the Linux runtime
 directory; `docs/platforms.md` has the others), truncated at each backend
-load (Millennium buffers a packed plugin's logger output away from Steam's
+load and rotated into one `plugin.log.1` backup at 5 MiB (Millennium buffers a packed plugin's logger output away from Steam's
 console log, so the backend mirrors every line there itself). The helper
 appends there too when it refuses a platform:
 
@@ -253,6 +254,8 @@ appends there too when it refuses a platform:
 | `platform: <linux\|macos\|windows> [flatpak: <id>] runtime: <dir>` | the backend's answer at load; `docs/platforms.md` |
 | `unsupported platform: <os> delivery is not implemented, notification dropped` | the backend refused to spawn (macOS) |
 | `notify-action: unsupported platform ...` / `notify-action: notify-send not found ...` | the helper refused before delivery |
+| `helper unavailable: missing: <tools> -- Steam keeps its own toasts` | load-time `notify-action --check` found the host lacking `notify-send`, `gdbus` or `curl`; `Notify` answers `unavailable` all session |
+| `focus helper install FAILED ... host focus disabled` | Windows could not write `game-focus.ps1`; delivery still runs, host focus answers `unknown` |
 
 Every reflective failure is fail-closed: the worst case is a notification
 that arrives unclickable, never a missing notification and never a wrong

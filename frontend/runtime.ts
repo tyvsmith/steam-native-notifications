@@ -10,7 +10,7 @@ import { clientOverlayAction, clientRoute, DEFAULT_STEAM_ROUTE, serverRoute } fr
 import { startDevControl } from './devfire';
 import { stashToastHandler } from './replay';
 import { registerSteamUrlClicks } from './steamurl';
-import { loadSettings, parseCallableJson, settings } from './settings';
+import { loadSettings, parseCallableJson, settings, settingsLoaded, settingsReady } from './settings';
 import { loadUrlTemplates } from './urlstore';
 import { splitToastText } from './toasttext';
 import { presentationFor } from './presentation';
@@ -141,7 +141,6 @@ function readWhenPainted(win: Window, name: string, attempt: number = 0): void {
 async function deliverToast(win: Window, name: string, text: string): Promise<void> {
 	if (delivered.has(name)) return;
 	delivered.add(name);
-	const snapshot = settings();
 	const dismiss = toastDismissal(win);
 
 	const { title, body } = splitToastText(text);
@@ -179,6 +178,23 @@ async function deliverToast(win: Window, name: string, text: string): Promise<vo
 		catalogRoute = null;
 		overlayAction = null;
 	}
+	// Capture the handler before any await: Steam may unmount this popup while
+	// settings or the backend are answering. A toast painted before the first
+	// settings load stashes early, then waits so the loaded settings decide.
+	const token = newClickToken();
+	let stashed: boolean | null = null;
+	const stash = () => {
+		try { return stashToastHandler(win, name, token); }
+		catch (e) {
+			dlog(`click envelope failed for ${name}: (enable verboseDiagnostics for details)`, () => `click envelope failed for ${name}: ${(e as Error)?.message ?? e}`);
+			return false;
+		}
+	};
+	if (!settingsLoaded()) {
+		stashed = stash();
+		await settingsReady();
+	}
+	const snapshot = settings();
 	let policy = presentationFor(snapshot, captureAppId, 'unknown');
 	const suppressed = !policy.sendNative;
 	let clickPayload = '';
@@ -186,8 +202,7 @@ async function deliverToast(win: Window, name: string, text: string): Promise<vo
 	const fallback = catalogRoute ?? (overlayAction ? `action:${overlayAction}` : null);
 	if (!suppressed) {
 		try {
-			const token = newClickToken();
-			replayable = stashToastHandler(win, name, token);
+			replayable = stashed ?? stash();
 			if (captureAppId !== null && (replayable || fallback)) {
 				clickPayload =
 					CLICK_PAYLOAD_PREFIX +
@@ -203,8 +218,7 @@ async function deliverToast(win: Window, name: string, text: string): Promise<vo
 			dlog(`click envelope failed for ${name}: (enable verboseDiagnostics for details)`, () => `click envelope failed for ${name}: ${(e as Error)?.message ?? e}`);
 		}
 	}
-	// Capture the handler before any await: Steam may unmount this popup while
-	// the backend is answering. Normal delivery never waits for a platform probe.
+	// Normal delivery never waits for a platform probe.
 	if (policy.sendNative && (overlayCtx ? snapshot.notificationCenterOnlyInGame : snapshot.notificationCenterOnlyOutsideGame)) {
 		policy = presentationFor(snapshot, captureAppId, await loadPlatform());
 	}

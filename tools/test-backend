@@ -114,6 +114,20 @@ os.execute = function(command)
 	return true
 end
 
+-- The backend asks the helper `--check` at load. The answer is stubbed here so
+-- the result does not depend on this machine's notify-send, gdbus and curl;
+-- the helper's own --check is exercised against PATH shims further down.
+local helper_check = "ready"
+local helper_checks = {}
+local real_popen = io.popen
+io.popen = function(command, mode)
+	if command:find("^sh '") and command:find(" --check", 1, true) then
+		helper_checks[#helper_checks + 1] = command
+		return { read = function() return helper_check end, close = function() return true end }
+	end
+	return real_popen(command, mode)
+end
+
 local plugin = dofile(root .. "/backend/main.lua")
 
 local failures = 0
@@ -172,6 +186,22 @@ end
 check("helper materialized verbatim",
 	slurp(tmp_cache .. "/steam-native-notifications/notify-action") == slurp(root .. "/tools/notify-action"))
 
+-- A long session rotates plugin.log at 5 MiB into one .1 backup; the next
+-- load removes the backup with the rest of the previous session's log.
+local live_log = tmp_cache .. "/steam-native-notifications/plugin.log"
+local big = assert(io.open(live_log, "w"))
+big:write(string.rep("x", 5 * 1024 * 1024))
+big:close()
+Log("after rotation")
+local rotated = slurp(live_log .. ".1")
+check("a full log rotates into plugin.log.1", rotated ~= nil and #rotated == 5 * 1024 * 1024, tostring(rotated and #rotated))
+check("the live log restarts with the new line", (slurp(live_log) or ""):find("after rotation", 1, true) ~= nil
+	and #(slurp(live_log) or "") < 200, tostring(#(slurp(live_log) or "")))
+Log("below the limit")
+check("a log below the limit does not rotate", #(slurp(live_log .. ".1") or "") == 5 * 1024 * 1024)
+pcall(plugin.on_load)
+check("load removes the previous session's backup", slurp(live_log .. ".1") == nil)
+
 -- A write that fails (disk full, a quota) must be reported as a failed
 -- install, not as a helper at its path: io.open is shimmed to hand the
 -- helper's own open a handle whose write refuses.
@@ -190,6 +220,38 @@ for _, entry in ipairs(logged) do
 	if entry[1] == "error" and entry[2]:find("helper install FAILED: disk full", 1, true) then short_write = true end
 end
 check("a failed helper write is reported as a failed install", short_write)
+logged = {}
+executed = {}
+ok, err = pcall(Notify, "T", "b", "", "", "")
+check("a failed helper install leaves Steam's toast", ok and err == "unavailable", tostring(err))
+check("a failed helper install spawns nothing", #executed == 0, tostring(#executed) .. " commands")
+
+-- Readiness: on_load asks the helper once, through sh, which relays out of
+-- pressure-vessel as delivery does. A missing host tool keeps Steam's toast
+-- and is logged once at load, not per notification.
+helper_checks = {}
+helper_check = "missing: notify-send gdbus"
+logged = {}
+pcall(plugin.on_load)
+check("load asks the helper --check once", #helper_checks == 1, tostring(#helper_checks))
+check("the check runs the materialized helper through sh",
+	helper_checks[1] ~= nil and helper_checks[1]:find("^sh '.-/steam%-native%-notifications/notify%-action' %-%-check") ~= nil,
+	tostring(helper_checks[1]))
+executed = {}
+local results = {}
+for i = 1, 3 do results[i] = Notify("T", "b", "", "", "") end
+check("an unready host answers unavailable", results[1] == "unavailable" and results[3] == "unavailable", tostring(results[1]))
+check("an unready host spawns nothing", #executed == 0, tostring(#executed) .. " commands")
+local unready_lines = 0
+for _, entry in ipairs(logged) do
+	if entry[1] == "error" and entry[2]:find("helper unavailable: missing: notify-send gdbus", 1, true) then unready_lines = unready_lines + 1 end
+end
+check("an unready host is logged once", unready_lines == 1, tostring(unready_lines))
+helper_check = ""
+pcall(plugin.on_load)
+check("a silent check counts as unready", Notify("T", "b", "", "", "") == "unavailable")
+helper_check = "ready"
+pcall(plugin.on_load)
 
 -- A notification with no route: the download-complete shape.
 executed = {}
@@ -530,6 +592,23 @@ if gate_dir and gate_dir ~= "" then
 		check("rt3 guard (" .. (env:find("^container= ") and "no container" or "host hop") .. "): notify-send refusal",
 			gate_log:find("notify-action: notify-send not found", 1, true) ~= nil, gate_log)
 	end
+	-- --check names what the host lacks, and relays out of the container
+	-- with the same launcher delivery uses.
+	local answer = io.popen("container= XDG_CACHE_HOME='" .. gate_dir .. "' PATH='" .. bare .. "' "
+		.. root .. "/tools/notify-action --check"):read("*l")
+	check("helper check names every missing tool", answer == "missing: notify-send gdbus curl", tostring(answer))
+	local tools_dir = gate_dir .. "/tools"
+	io.popen("mkdir -p '" .. tools_dir .. "' && for t in notify-send gdbus curl; do printf '#!/bin/sh\n' > '"
+		.. tools_dir .. "'/$t; chmod +x '" .. tools_dir .. "'/$t; done"):close()
+	answer = io.popen("container= XDG_CACHE_HOME='" .. gate_dir .. "' PATH='" .. tools_dir .. ":" .. bare .. "' "
+		.. root .. "/tools/notify-action --check"):read("*l")
+	check("helper check answers ready when the host has every tool", answer == "ready", tostring(answer))
+	io.popen("rm -f '" .. gate_dir .. "/launched'"):close()
+	io.popen("container=pressure-vessel SNN_HOST_HELPER= XDG_CACHE_HOME='" .. gate_dir .. "' PATH='" .. bare .. "' "
+		.. root .. "/tools/notify-action --check >/dev/null 2>&1"):close()
+	check("rt3 container helper: the check relays to the host like delivery",
+		slurp(gate_dir .. "/launched") == "--alongside-steam\n--host\n--\nenv\nSNN_HOST_HELPER=1\nsh\n"
+			.. root .. "/tools/notify-action\n--check\n", tostring(slurp(gate_dir .. "/launched")))
 	io.popen("rm -rf '" .. gate_dir .. "'"):close()
 else
 	print("  skip platform gate (mktemp failed)")
@@ -1077,6 +1156,32 @@ check("windows+ffi: invalid focus spawns nothing", #ffi_commands == before_inval
 ok, focus_result = pcall(FocusSteam, "main", "")
 check("windows+ffi: main focus retains its original argument shape", ok and focus_result == "ok" and
     ffi_commands[#ffi_commands]:find('%-FocusKind "main"$') ~= nil, tostring(focus_result))
+
+-- The focus helper installs independently: a failed game-focus.ps1 write only
+-- disables host focus, and delivery still installs and runs.
+local open_before_focus = io.open
+io.open = function(path, mode)
+	if mode == "wb" and path:find("game%-focus%.ps1$") then
+		return { write = function() return nil, "disk full" end, close = function() return true end }
+	end
+	return open_before_focus(path, mode)
+end
+logged = {}
+ok, err = pcall(win_ffi_plugin.on_load)
+io.open = open_before_focus
+local focus_failed, notify_installed = false, false
+for _, entry in ipairs(logged) do
+	if entry[1] == "error" and entry[2]:find("focus helper install FAILED: disk full", 1, true) then focus_failed = true end
+	if entry[2]:find("helper: ", 1, true) then notify_installed = true end
+end
+check("windows+ffi: a failed focus helper write is logged", ok and focus_failed, tostring(err))
+check("windows+ffi: the notify helper still installs", notify_installed)
+ok, win_result = pcall(Notify, "Download Complete", "Aircar is ready", "", "", "")
+check("windows+ffi: delivery still runs without the focus helper", ok and win_result == "ok", tostring(win_result))
+consume_windows_payload()
+local before_focus_probe = #ffi_commands
+check("windows+ffi: host focus is unknown without its helper", GameHostFocus(553850) == "unknown")
+check("windows+ffi: host focus spawns nothing without its helper", #ffi_commands == before_focus_probe, tostring(#ffi_commands))
 package.preload["ffi"] = nil
 
 -- Identity: only millennium.steam_path is consulted (no ~/.steam guesses),
@@ -1181,6 +1286,7 @@ check("linux: an empty XDG_CACHE_HOME counts as unset, so the runtime directory 
 	slurp(xdg_runtime .. "/plugin.log") ~= nil, tostring(slurp(xdg_runtime .. "/plugin.log")))
 
 os.execute = real_execute
+io.popen = real_popen
 os.getenv = real_getenv
 if tmp_cache:find("^/tmp/") then os.execute("rm -rf '" .. tmp_cache .. "'") end
 

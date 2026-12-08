@@ -96,11 +96,19 @@ local LOG_FILE = join(RUNTIME_DIR, "plugin.log")
 --- (readable in its UI log viewer) and never writes it to Steam's
 --- console-linux.txt, which would blind tools/capture. Every line is mirrored
 --- into a session log file next to the helper; on_load truncates it, so the
---- file always describes the current Steam session.
+--- file always describes the current Steam session. A long session rotates it
+--- at LOG_MAX_BYTES into one plugin.log.1 backup, so the log stays bounded.
+local LOG_MAX_BYTES = 5 * 1024 * 1024
 local function log_line(level, line)
     local tagged = "[steam-native-notifications] " .. line
     if level == "error" then logger:error(tagged) else logger:info(tagged) end
     local handle = io.open(LOG_FILE, "a")
+    if handle and (handle:seek("end") or 0) >= LOG_MAX_BYTES then
+        handle:close()
+        os.remove(LOG_FILE .. ".1")
+        os.rename(LOG_FILE, LOG_FILE .. ".1")
+        handle = io.open(LOG_FILE, "a")
+    end
     if handle then
         handle:write(os.date("[%Y-%m-%d %H:%M:%S] ") .. tagged .. "\n")
         handle:close()
@@ -139,10 +147,17 @@ local function materialize_asset(asset, target)
     return target
 end
 
+-- Windows host focus is optional: a failed focus helper only disables focus.
+local FOCUS_HELPER_READY = false
+
 local function install_helper()
     if IS_WINDOWS then
         local path, err = materialize_asset('tools/game-focus.ps1', join(RUNTIME_DIR, 'game-focus.ps1'))
-        if not path then return nil, err end
+        FOCUS_HELPER_READY = path ~= nil
+        if not path then
+            log_line("error", "focus helper install FAILED: " .. tostring(err)
+                .. " -- host focus disabled, delivery unaffected")
+        end
     end
     return materialize_asset(HELPER_ASSET, HELPER)
 end
@@ -242,6 +257,22 @@ end
 
 local notify_seq = 0
 
+-- Whether a delivery could reach the desktop, decided once in on_load. False
+-- until then, so a Notify before load leaves Steam's toast in place.
+local HELPER_READY = false
+
+--- Ask the POSIX helper whether its host has what delivery runs. The helper
+--- relays itself out of pressure-vessel exactly as a delivery does, so the
+--- answer describes the host, not the container. Returns ready, reason.
+local function check_posix_helper()
+    local pipe = io.popen("sh " .. shell_quote(HELPER) .. " --check 2>/dev/null")
+    if not pipe then return false, "could not run the helper check" end
+    local answer = pipe:read("*l") or ""
+    pipe:close()
+    if answer == "ready" then return true end
+    return false, answer ~= "" and answer or "the helper check gave no answer"
+end
+
 --- Hand the delivery slots to the platform's helper, detached, and say
 --- whether anything was spawned. The one seam that knows how a process
 --- starts on each OS; Notify above it is OS-blind.
@@ -339,8 +370,10 @@ function Notify(title, body, image, route, ingame, suppressPopup)
     -- needs done to the values (markup escaping, icon resolution, the click)
     -- happens in the helper, next to the notify-send that renders them. The
     -- first five positional arguments are a contract shared with tools/notify-action
-    -- and tools/test-backend. A missing helper was already reported loudly at
-    -- load; delivering without it would mean a second, untested notify-send.
+    -- and tools/test-backend. A missing helper or host tool was already
+    -- reported loudly at load; "unavailable" keeps Steam's toast. "ok" means
+    -- the helper was launched, not that a banner was displayed.
+    if not IS_MACOS and not HELPER_READY then return "unavailable" end
     if not spawn_helper(title, body, raw_image, route, ingame, suppress_popup) then
         return "unsupported"
     end
@@ -572,6 +605,7 @@ end
 ---@param appid number
 ---@return string
 function GameHostFocus(appid)
+    if IS_WINDOWS and not FOCUS_HELPER_READY then return "unknown" end
     local ok, result = pcall(function()
         return require('game_focus').query(appid, PLATFORM, { runtime = RUNTIME_DIR, steam = millennium_steam_dir(), spawn = function(args, wait) return spawn_windows_helper(args, wait, join(RUNTIME_DIR, 'game-focus.ps1')) end })
     end)
@@ -584,6 +618,7 @@ local function on_load()
     fs.create_directories(RUNTIME_DIR)
     local fresh = io.open(LOG_FILE, "w")
     if fresh then fresh:close() end
+    os.remove(LOG_FILE .. ".1")
 
     log_line("info", "backend loaded")
     log_line("info", "platform: " .. PLATFORM
@@ -602,11 +637,20 @@ local function on_load()
             .. " -- notifications will not be delivered (docs/platforms.md)")
     else
         local helper, err = install_helper()
+        HELPER_READY = helper ~= nil
         if helper then
             log_line("info", "helper: " .. helper)
         else
             log_line("error", "helper install FAILED: " .. tostring(err)
                 .. " -- notifications will not be delivered")
+        end
+        if helper and not IS_WINDOWS then
+            local ready, reason = check_posix_helper()
+            HELPER_READY = ready
+            if not ready then
+                log_line("error", "helper unavailable: " .. tostring(reason)
+                    .. " -- Steam keeps its own toasts")
+            end
         end
         if IS_WINDOWS and helper then
             log_line("info", "windows delivery is EXPERIMENTAL"

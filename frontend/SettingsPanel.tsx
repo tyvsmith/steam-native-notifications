@@ -51,7 +51,7 @@ export function SettingsPanel() {
     };
     const saved = (next: Settings) => { setValues(next); return 'Saved.'; };
     return settingsContent(React, controls, {
-        values, platform, disabled: !ready || busy || platform === 'unknown',
+        values, platform, disabled: !ready || busy,
         sampleDisabled: !ready || busy || !values.integrationEnabled,
         status: !ready ? 'Settings unavailable. Reopen this page to retry.' : '',
         error, message: busy ? 'Saving…' : message,

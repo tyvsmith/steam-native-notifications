@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-	LOG, LOG_PREFIXES, PLUGIN_ID, parseStamp, runtimeDir, runtimeDirFor, starPathFor, steamConsoleLogPathFor, steamDirCandidates,
+	LOG, LOG_PREFIXES, PLUGIN_ID, parseStamp, readPluginLog, runtimeDir, runtimeDirFor, starPathFor, steamConsoleLogPathFor, steamDirCandidates,
 } from './lib/snn';
 
 // backend/main.lua log_line and tools/notify-action.ps1 Write-PluginLog write
@@ -204,4 +205,22 @@ describe('Steam install locations', () => {
 		expect(steamConsoleLogPathFor('win32', 'C:\\Program Files (x86)\\Steam')).toBeNull();
 		expect(steamConsoleLogPathFor('darwin', '/Users/ty/Library/Application Support/Steam')).toBeNull();
 	});
+});
+
+test('the plugin log reads the rotated backup first, then the live file', () => {
+	if (process.platform !== 'linux') return;
+	const cache = mkdtempSync(join(tmpdir(), 'snn-log-'));
+	const previous = process.env.XDG_CACHE_HOME;
+	process.env.XDG_CACHE_HOME = cache;
+	try {
+		const dir = join(cache, 'steam-native-notifications');
+		mkdirSync(dir);
+		writeFileSync(join(dir, 'plugin.log'), line('hook installed') + '\n');
+		expect(readPluginLog()).toEqual([line('hook installed')]);
+		writeFileSync(join(dir, 'plugin.log.1'), line('backend loaded') + '\n');
+		expect(readPluginLog()).toEqual([line('backend loaded'), line('hook installed')]);
+	} finally {
+		if (previous === undefined) delete process.env.XDG_CACHE_HOME; else process.env.XDG_CACHE_HOME = previous;
+		rmSync(cache, { recursive: true, force: true });
+	}
 });
