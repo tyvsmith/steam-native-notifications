@@ -453,7 +453,7 @@ local function steam_dir_candidates()
 end
 
 -- A restricted loginusers.vdf grammar: one users block of SteamID64 sections holding
--- string pairs; damage or ambiguity yields nil. shared/login-users.fixtures.tsv pins it.
+-- string pairs; damage or ambiguity yields nil. tools/login-users.fixtures.tsv pins it.
 local function login_user(text)
     local offset, invalid = 1, false
     local function token()

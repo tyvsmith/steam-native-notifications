@@ -1,5 +1,5 @@
 import { gameHostFocus } from './backend';
-import { sampleCommand, validateDevCommand, type DevEnvelope } from '../shared/dev-command';
+import { sampleCommand, validateDevCommand, type DevEnvelope } from './devcommand';
 import { findModuleExport } from 'millennium';
 import { dlog, safeJson } from './log';
 import { settings } from './settings';

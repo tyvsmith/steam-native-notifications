@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 import { resolve } from 'node:path';
-import { DEFAULTS } from '../shared/settings';
+import { DEFAULTS } from '../frontend/settings-schema';
 async function panelFixture(platform = 'linux') {
     const sources: Record<string, string> = {
         react: 'export const Fragment="fragment"; export const createElement = (type,props,...children) => ({type,props:{...props,children:children.length === 1 ? children[0] : children}}); export const useState = globalThis.hooks.useState; export const useRef = globalThis.hooks.useRef; export const useEffect = globalThis.hooks.useEffect;',
@@ -138,7 +138,7 @@ test('a platform probe that timed out leaves the panel usable without platform-s
     const toggles = f.render().filter(n => n.type === 'toggle');
     expect(toggles.length).toBeGreaterThan(0);
     expect(toggles.every(n => n.props.disabled === false)).toBe(true);
-    expect(toggles.some(n => String(n.props.className).includes('notificationCenterOnly'))).toBe(false);
+    expect(toggles.some(n => String(n.props.label).includes('Notification Center'))).toBe(false);
     expect(f.render().filter(n => n.type === 'dropdown').some(n => n.props.disabled)).toBe(false);
     f.close();
 });

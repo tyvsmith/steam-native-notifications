@@ -1,4 +1,4 @@
-import { createDiagnosticLogger, diagnosticsVerbose } from '../shared/diagnostics';
+import { createDiagnosticLogger, diagnosticsVerbose } from './diagnostics';
 import { log } from './backend';
 export { LOG_PREFIXES } from './logvocab';
 

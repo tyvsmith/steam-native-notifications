@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { createDiagnosticLogger } from './diagnostics';
-import { preferencePatch, visibleSettings } from './settings-policy';
-import { DEFAULTS, normalizeSettings, validateSettingsPatch } from './settings';
+import { createDiagnosticLogger } from '../frontend/diagnostics';
+import { preferencePatch, visibleSettings } from '../frontend/settings-schema';
+import { DEFAULTS, normalizeSettings, validateSettingsPatch } from '../frontend/settings-schema';
 
 test('details require explicit opt-in and stop immediately when disabled', () => {
     const lines: string[] = [];

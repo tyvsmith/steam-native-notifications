@@ -326,7 +326,7 @@ vdf:close()
 ok, id_json = pcall(Identity)
 check("Identity reads loginusers.vdf under millennium.steam_path first",
 	ok and id_json == '{"steamid64":"76561198000000002"}', tostring(id_json))
-local identity_fixtures = assert(io.open(root .. "/shared/login-users.fixtures.tsv", "r"))
+local identity_fixtures = assert(io.open(root .. "/tools/login-users.fixtures.tsv", "r"))
 for line in identity_fixtures:lines() do
     local name, expected, text = line:match("^([^\t]+)\t([^\t]+)\t(.*)$")
     local file = assert(io.open(steam_dir .. "/config/loginusers.vdf", "w"))

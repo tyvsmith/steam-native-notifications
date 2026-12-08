@@ -5,7 +5,7 @@
 // so a routing change must show up here as a changed literal, reviewed as such.
 
 import { expect, test } from 'bun:test';
-import { sampleCommand } from '../shared/dev-command';
+import { sampleCommand } from '../frontend/devcommand';
 import * as routesModule from '../frontend/routes';
 import * as urlstoreModule from '../frontend/urlstore';
 import * as identityModule from '../frontend/identity';

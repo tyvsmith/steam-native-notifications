@@ -1,8 +1,8 @@
 // tools/fire's argument grammar, kept apart from the file work so
 // tools/devtools.test.ts can pin its contract.
 import { parseJson } from './json';
-import type { DevCommand } from '../../shared/dev-command';
-export type { DevCommand } from '../../shared/dev-command';
+import type { DevCommand } from '../../frontend/devcommand';
+export type { DevCommand } from '../../frontend/devcommand';
 
 /** What a dev-door name may look like: a NotificationStore Test* method, a toast name, a replay call. */
 export function isToken(s: string): boolean {

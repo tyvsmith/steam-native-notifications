@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
-import { DEFAULTS } from './settings';
-import { visibleSettings, preferenceDefaults, settingDisabled } from './settings-policy';
+import { DEFAULTS } from '../frontend/settings-schema';
+import { visibleSettings, preferenceDefaults, settingDisabled } from '../frontend/settings-schema';
 test('visible controls honor platform, opt-in and parent OS toggle', () => {
     expect(visibleSettings(DEFAULTS, 'linux')).not.toContain('notificationCenterOnlyInGame');
     expect(visibleSettings(DEFAULTS, 'windows')).toContain('notificationCenterOnlyInGame');
