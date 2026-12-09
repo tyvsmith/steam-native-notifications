@@ -422,7 +422,8 @@ local function steam_dir_candidates()
     return dirs
 end
 
--- Same restricted VDF grammar as standalone/login-user.ts; shared fixtures pin parity.
+-- A restricted loginusers.vdf grammar: one users block of SteamID64 sections holding
+-- string pairs; damage or ambiguity yields nil. shared/login-users.fixtures.tsv pins it.
 local function login_user(text)
     local offset, invalid = 1, false
     local function token()

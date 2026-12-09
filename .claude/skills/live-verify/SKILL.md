@@ -3,12 +3,8 @@ name: live-verify
 description: End-to-end runtime verification against the live Steam client — build, restart Steam, confirm the running bundle with tools/capture, fire test notifications with tools/fire, interpret the log. Use for "verify on the live client", "fire a test notification", "test this route in Steam", "did the change land", or after ANY frontend change.
 ---
 
-Select the host explicitly and preserve settings. Use this Millennium procedure
-only with an installed loader. For standalone, build a local release, upgrade
-with `snn upgrade --release DIR`, then check `snn --host standalone status --json`
-and `snn --host standalone capture`. Follow docs/experiments/rt3-validation.md
-for the host-specific evidence gates. Never install or restart outside the
-user-authorized scope.
+Preserve settings, and use this procedure only with Millennium installed.
+Never install or restart outside the user-authorized scope.
 
 All commands run from the repo root. Plugin log:
 `~/.cache/steam-native-notifications/plugin.log` (mirrored by the backend, truncated
@@ -67,14 +63,16 @@ The dev poll is gated on **"Accept test commands from tools/fire"** in
 Millennium > Plugins > Steam Native Notifications. Ships OFF. Flipping it in the UI
 takes effect immediately, no restart.
 
-Preset it externally (needs Steam running for the socket; `tools/mep` is a bun
-script and speaks msgpack through `tools/lib/msgpack.ts`):
+Preset it externally (needs Steam running for Millennium's socket):
 
 ```sh
-tools/mep plugin.config.get name=me.tysmith.steam-native-notifications key=devFire   # read current first
-tools/mep plugin.config.set name=me.tysmith.steam-native-notifications key=devMode value=true
-tools/mep plugin.config.set name=me.tysmith.steam-native-notifications key=devFire value=true
+tools/config get                   # read current values first
+tools/config set devMode true
+tools/config set devFire true
 ```
+
+Each write reads the store back and asks the running frontend to reload;
+the output says whether that reload was confirmed.
 
 With Steam stopped, seed the same per-key values directly in
 `~/.config/millennium/config.json` under
@@ -82,10 +80,8 @@ With Steam stopped, seed the same per-key values directly in
 `"devMode": true`).
 
 - Settings are per-key booleans in Millennium's config store (the earlier
-  one-document form is obsolete). mep parses values as JSON, so
-  `value=true` arrives as a boolean.
-- A config write pushes to the running frontend: a mep write of `devFire`
-  gates the poll within a tick, no restart (verified 2026-08-30).
+  one-document form is obsolete).
+- A config write reaches the running frontend without a restart.
 - `devMode` gates the developer toggles in the panel (there is deliberately
   no UI for it); `devFire` gates the poll itself.
 - `notifyInGame` OFF suppresses desktop delivery for overlay-context toasts:

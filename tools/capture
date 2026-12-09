@@ -5,7 +5,7 @@
 //
 // Usage: tools/capture [n]      n = how many notification lines to show (default 8)
 //        (on Windows: bun tools/capture [n])
-// Common options: --host auto|millennium|standalone --json.
+//        tools/capture [n] --json   the same report and plugin status as JSON
 //
 // Log sources. The plugin's own diagnostics go to plugin.log in the runtime
 // directory (tools/lib/snn.ts): Millennium buffers a packed (.star) plugin's
@@ -18,6 +18,6 @@
 // section 3 also prints the newest toast Windows itself recorded, from the
 // notification platform's database, since the XML delivered and its launch
 // URL are not in the log there.
-import { main } from './lib/cli/capture';
+import { main } from './lib/cli/capture-millennium';
 
 await main(import.meta.path);

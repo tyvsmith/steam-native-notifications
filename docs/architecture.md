@@ -18,55 +18,6 @@ records how the routing catalog and protobuf schema were restored from
 `docs/platforms.md` is the platform support matrix (the paths and calls
 that differ per OS, and the delivery plan where nothing delivers yet).
 
-## Standalone RT3 host
-
-The native Linux x64 standalone package runs without Millennium, using a separately installed Bun runtime. Both hosts share notification capture, localized text,
-presentation, replay, durable routes and the Linux notification helper.
-
-| Boundary | Millennium | Standalone |
-|---|---|---|
-| Frontend loading and RPC | plugin loader and FFI | loopback CEF CDP and binding adapter |
-| Preferences | per-key plugin config | serialized atomic JSON store |
-| Settings UI | plugin panel | section in Steam Notifications settings |
-| Developer commands | MEP config-change push, exported frontend handler and correlated replies | private Unix socket and correlated frontend execution |
-| Installation | packed `.star` | Bun-owned application package, user service and autostart |
-
-`shared/settings-policy.ts` owns visibility, dependent-control availability and preference
-reset rules. Standalone test commands apply the latest saved preferences before
-execution; serialized pushes cannot replace it with an older snapshot. Renderers and
-storage stay with their hosts. An optional Steam panel
-failure does not stop notification capture; offline config recovery uses the CLI.
-
-`tools/lib/host-client.ts` owns host selection and common command dispatch;
-`tools/lib/cli-options.ts` owns shared argument parsing. Millennium readiness
-requires a fresh challenge reply with the expected frontend build, an installed
-hook and live command control. Backend availability alone leaves actions disabled.
-Command receipts carry the request ID and distinguish execution from an
-unconfirmed delivery. They do not prove capture or visible desktop delivery.
-The standalone section appends inside Steam's existing Notifications scroll
-body, with an error boundary around only the extension. The private seam wraps
-the observed synchronous page function in a stable component per native type,
-calls it once with the original props, and clones only the discovered body
-element. Other component shapes or body outputs remain unchanged. It adds no sidebar entry and
-leaves Steam's page metadata and navigation callbacks intact. Both hosts offer
-a fixed sample and confirmed reset; both panels share
-visibility, reset policy, native controls, confirmation dialogs and sample-result wording.
-`shared/settings-content.ts` owns the common view; removal is standalone-only.
-
-The standalone panel waits for Steam's native `App.GetServicesInitialized()`
-flag before requiring settings modules, whose factories initialize other stores
-as a side effect. Capture starts independently; a missing readiness signal
-leaves the panel unavailable after two minutes.
-
-Bun owns application files and command installation. Trusted package installation
-attempts per-user integration setup; explicit setup remains available for repair.
-The integration verifies daemon PID/build readiness, preserves stopped/disabled
-service state and records owned service/autostart files. It never restarts Steam.
-Teardown precedes package removal because Bun removal hooks are not reliable.
-Settings and the shared CEF marker are preserved. See [installation](standalone-release.md),
-[development setup](experiments/rt3-standalone.md), and
-[validation scope](experiments/rt3-validation.md).
-
 ## The pipeline
 
 ```
@@ -114,8 +65,8 @@ The popup exists before it paints, so delivery polls for text (~1.2s) rather
 than trusting a settle delay. Each popup name delivers at most once. Delivery
 uses one settings snapshot per captured surface. The default-on
 `integrationEnabled` master disables OS delivery and preserves Steam when off,
-without modifying the saved context preferences. Both host panels disable
-dependent controls and their test button while the master is off. Developer
+without modifying the saved context preferences. The panel disables
+dependent controls and its test button while the master is off. Developer
 opt-in remains independent. Changes affect subsequent captures.
 
 With integration enabled, OS and Steam visibility are
@@ -138,13 +89,10 @@ alt-tab, so an explicitly silent game-context copy can remain silent there.
 
 ## Push and recovery
 
-Neither host polls settings, commands, clicks or health while idle.
+Nothing polls settings, commands, clicks or health while idle.
 
-- Standalone watches the configuration directory so atomic file replacements
-  remain observable; successful writes also publish directly
-- CDP context and disconnect events drive attachment and recovery
-- The Steam panel subscribes to pushed settings and host state
-- Explicit status requests probe responsiveness; stored connection state alone
+- The Steam panel subscribes to pushed settings
+- Explicit status requests probe responsiveness; a running backend alone
   does not prove an idle renderer is responsive
 - Millennium receives control requests through its backend config-change
   callback, then invokes the plugin's exported frontend handler
@@ -239,8 +187,8 @@ without persisting a closure or a plugin route file.
   compositors, or ambiguous ownership; retain Steam's selection
 - Keep the Linux correction scoped to nested Gamescope on compatible Wayland
   compositors; X11, GNOME, and KDE providers remain unsupported
-- Share Windows ownership detection in `tools/game-focus.ps1`, called by thin
-  Millennium and standalone adapters with a two-second deadline
+- Keep Windows ownership detection in `tools/game-focus.ps1`, called by the
+  backend with a two-second deadline
 - Corroborate Steam's process records with executable paths, creation times,
   and live ancestry under the selected Steam installation; reject conflicting
   overlay ownership and changes to foreground or process identity during discovery
@@ -267,10 +215,8 @@ daemon-specific. The new Linux
 path has offline coverage and runtime evidence for stored-argv replay and
 Achievement fallback after Steam restart/cold start. Quattro history UI clicks
 worked with Steam running and fully stopped in the earlier Millennium checks.
-The standalone candidate additionally demonstrated a live-banner pointer click
-and Steam focus, then stored-argv fallback after Steam restart. Shell/login
-recovery remains untested. Evidence belongs to its tested host and build; see
-`docs/platforms.md` and `docs/experiments/rt3-validation.md`.
+Shell/login recovery remains untested. Evidence belongs to its tested build;
+see `docs/platforms.md`.
 
 ### Log vocabulary
 
@@ -324,10 +270,8 @@ action.
   Achievement restart/cold-start fallback through active-session protocol
   invocation. The final artifact repeated Achievement exact replay and
   post-restart fallback after the surface and dispatch-completion fixes. UI
-  clicks and visual focus were untested in that pass. Later standalone VM checks
-  exercised Notification Center pointer clicks and main-window restoration; see
-  `docs/windows-standalone.md`. Human clicks and final-candidate physical
-  fullscreen acceptance remain open. Chat selection
+  clicks and visual focus were untested in that pass. Human clicks and
+  final-candidate physical fullscreen acceptance remain open under Millennium. Chat selection
   accepts the first visible titled `steamwebhelper` window other than `Steam`;
   another Steam dialog can match, so selecting the intended chat is unverified
   when several candidate windows exist. `ShellExperienceHost` can remain the

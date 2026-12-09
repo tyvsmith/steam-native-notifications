@@ -6,6 +6,8 @@ import {
 	IS_WINDOWS, LOG, PLUGIN_ID, parseStamp, pluginLogPath, readPluginLog, stamp, starPath, steamConsoleLogPath, steamDir,
 } from '../snn';
 import { toastFacts, toastRows } from '../toastdb';
+import { capture } from '../host-client';
+import { printError, takeJsonFlag } from './output';
 
 // `entry` is the extensionless entrypoint that imported this module.
 export async function captureReport(entry: string, count = 8): Promise<string[]> {
@@ -101,7 +103,7 @@ export async function captureReport(entry: string, count = 8): Promise<string[]>
 
 	hr();
 	emit('== 3. what did the last notifications carry? ==');
-	emit('   Detailed logs default off. Enable: snn --host millennium config set verboseDiagnostics true; disable with false.');
+	emit('   Detailed logs default off. Enable: tools/config set verboseDiagnostics true; disable with false.');
 	// A `dev-fire:` line with no `from-toast` line after it means Steam's own
 	// per-type gating swallowed the test fire, not a break. `replay: candidates`
 	// shows what the walk stashed for each toast; `steam-url: click token=` +
@@ -131,4 +133,12 @@ export async function captureReport(entry: string, count = 8): Promise<string[]>
 	}
     return output;
 }
-export async function main(entry: string, count = 8): Promise<void> { console.log((await captureReport(entry, count)).join('\n')); }
+export async function main(entry: string): Promise<void> {
+    const { json, args } = takeJsonFlag(process.argv.slice(2));
+    try {
+        const count = args.length ? Number(args[0]) : 8;
+        if (args.length > 1 || !Number.isSafeInteger(count) || count < 0 || count > 100) throw new Error('usage: tools/capture [n] [--json], n from 0 to 100 (default 8)');
+        if (json) console.log(JSON.stringify(await capture(count)));
+        else console.log((await captureReport(entry, count)).join('\n'));
+    } catch (e) { printError(e, json); }
+}

@@ -1,0 +1,22 @@
+#!/usr/bin/env bun
+// Read and write the plugin's settings in Millennium's config store, then ask
+// the running frontend to reload them.
+//
+// Usage:
+//   tools/config get                        print every setting
+//   tools/config set <key> <true|false>     write one setting
+//   tools/config reset                      restore the preference defaults
+//                                           (devMode is kept)
+// Options: --json prints one JSON object instead of indented text.
+//
+// Examples:
+//   tools/config set devMode true           show the developer toggles
+//   tools/config set devFire true           let tools/fire drive Steam
+//   tools/config set verboseDiagnostics true
+//
+// A write reports whether the running frontend confirmed the reload; an
+// unconfirmed reload still saved the value. Runs under bun on every platform
+// (on Windows: bun tools/config ...).
+import { main } from './lib/cli/config';
+
+await main(import.meta.path);

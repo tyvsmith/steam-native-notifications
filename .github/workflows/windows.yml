@@ -1,0 +1,21 @@
+name: Windows
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  # The only CI that runs the PowerShell helper tests.
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - name: Exercise shared developer checks
+        run: bun run test:shared
+      - name: Exercise Windows delivery and focus checks
+        run: bun run test:windows
