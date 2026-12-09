@@ -21,7 +21,7 @@ fallback.
 |---|---|
 | `frontend/routes.ts` | the catalog: `clientRoute(type, fields)` / `serverRoute(n)` -> `steam://` URL or null, ~40 mappings, every rule citing docs/steam-routing.md; `clientOverlayAction` emitted action tokens (screenshot/clip/chatroom/playtime) |
 | `frontend/urlstore.ts` | Steam's URL templates via `SteamClient.URL.GetSteamURLList`, `resolveUrl(name, ...params)` |
-| `frontend/identity.ts` | signed-in steamid64 (backend reads loginusers.vdf), `myProfilePath()` |
+| `frontend/identity.ts` | signed-in steamid64 (from `App.m_CurrentUser`), `myProfilePath()` |
 | `frontend/overlay.ts` | the surface doors: activate-overlay ingestion, `GetNavigator` media/playtime doors, chat dispatchers, live-focus tracking via `RegisterForOverlayGameWindowFocusChanged` |
 | `frontend/clickbridge.ts` (old body) | click dispatch by LIVE focus at click time: overlay doors for the focused game, desktop doors (raising/creating the main window) otherwise |
 | `tools/gen-types-table.mjs` | regenerated docs/notification-types.md and FAILED when catalog prose disagreed with routes.ts |

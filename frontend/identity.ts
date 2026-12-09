@@ -1,16 +1,16 @@
 /**
- * The signed-in user's steamid64, loaded once at startup from the backend
- * (loginusers.vdf) and held as module state the way urlstore holds Steam's URL
- * templates. Routing rules read it from here rather than threading it through
- * every call; without it, "my"-page routes come back null rather than broken.
+ * The signed-in user's steamid64, read from Steam's own client state each
+ * time a route needs it, so no startup load can race the first toast.
+ * Routing rules read it from here rather than threading it through every
+ * call; without it, "my"-page routes come back null rather than broken.
  */
-
-let me64: string | null = null;
-
-/** Accepts the backend's value; anything but a 17-digit id leaves it unset. */
-export function setIdentity(raw: unknown): string | null {
-	me64 = typeof raw === 'string' && /^\d{17}$/.test(raw) ? raw : null;
-	return me64;
+export function steamId(): string | null {
+	try {
+		const id: unknown = Reflect.get(globalThis, 'App')?.m_CurrentUser?.strSteamID;
+		return typeof id === 'string' && /^\d{17}$/.test(id) ? id : null;
+	} catch {
+		return null;
+	}
 }
 
 /**
@@ -19,5 +19,6 @@ export function setIdentity(raw: unknown): string | null {
  * outside a logged-in session (routes.ts, fillMyStuff).
  */
 export function myProfilePath(): string | null {
-	return me64 ? `profiles/${me64}` : null;
+	const id = steamId();
+	return id ? `profiles/${id}` : null;
 }

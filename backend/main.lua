@@ -9,42 +9,13 @@ local fs = require("fs")
 
 local APP_NAME = "Steam"
 
--- Platform, decided once. Lua's package.config opens with the directory
--- separator: "\" on Windows, "/" everywhere else (LuaJIT sets it like PUC
--- Lua). macOS shares the "/" and is told apart by LuaJIT's jit.os ("OSX";
--- Millennium's host is LuaJIT and opens the standard libraries, so the jit
--- table should be there), falling back to the SystemVersion.plist every
--- macOS carries when no jit table is exposed. Every path and spawn below
--- branches on these, nothing else asks the OS. docs/platforms.md is the
--- plan for the platforms that do not deliver yet.
-local SEP = (type(package) == "table" and type(package.config) == "string")
-    and package.config:sub(1, 1) or "/"
-local IS_WINDOWS = SEP == "\\"
-local function detect_macos()
-    if IS_WINDOWS then return false end
-    if type(jit) == "table" and type(jit.os) == "string" then
-        return jit.os == "OSX"
-    end
-    local probe = io.open("/System/Library/CoreServices/SystemVersion.plist", "r")
-    if probe then
-        probe:close()
-        return true
-    end
-    return false
-end
-local IS_MACOS = detect_macos()
-local PLATFORM = IS_WINDOWS and "windows" or (IS_MACOS and "macos" or "linux")
-
----@ffi
----@return string
-function Platform()
-    return PLATFORM
-end
--- Set by flatpak inside an app's sandbox (Steam's is com.valvesoftware.Steam).
--- Millennium does not run there today; logged so a run that does is
--- recognisable, and every $HOME-relative path below already resolves inside
--- the sandbox through Steam's --persist=. bind mount.
-local FLATPAK_ID = (PLATFORM == "linux") and os.getenv("FLATPAK_ID") or nil
+-- Platform, decided once from LuaJIT's jit.os (Millennium hosts this backend
+-- in LuaJIT). Linux and Windows deliver; any other OS loads, says so once,
+-- and Notify answers "unsupported" so Steam keeps its own toasts.
+local OS = type(jit) == "table" and jit.os or nil
+local PLATFORM = (OS == "Windows" and "windows") or (OS == "Linux" and "linux") or nil
+local IS_WINDOWS = PLATFORM == "windows"
+local SEP = IS_WINDOWS and "\\" or "/"
 
 --- Separator-safe join. A trailing separator on a piece is dropped first, so
 --- a steam_path() that answers with one (Millennium's Linux build does) or a
@@ -62,21 +33,16 @@ end
 
 -- The packed .star is never unpacked on disk, so there is no plugin directory
 -- at runtime. Everything file-shaped lives in a cache directory instead: the
--- notify-action helper is carried inside the .star as an asset and written out
--- here at load, and tools/fire drops its command file here too. XDG_CACHE_HOME
--- to match the helper's own icon cache next door (inside a Flatpak sandbox
--- flatpak points it at the per-app cache, which is where it should be); on
--- Windows the per-user local (non-roaming) app data folder and on macOS the
--- user's Library/Caches, the same role on each.
+-- helper is carried inside the .star as an asset and written out here at
+-- load, next to the session log and the control replies. XDG_CACHE_HOME on
+-- Linux, to match the helper's own icon cache; the per-user local
+-- (non-roaming) app data folder on Windows.
 local function runtime_dir()
     local home = os.getenv("HOME") or ""
     if IS_WINDOWS then
         local base = os.getenv("LOCALAPPDATA")
             or join(os.getenv("USERPROFILE") or "", "AppData", "Local")
         return join(base, "steam-native-notifications")
-    end
-    if IS_MACOS then
-        return join(home, "Library", "Caches", "steam-native-notifications")
     end
     -- A set-but-empty XDG_CACHE_HOME counts as unset (the base directory
     -- spec), as it does in tools/lib/snn.ts.
@@ -279,28 +245,15 @@ end
 ---
 --- POSIX: `sh <helper> ... >/dev/null 2>&1 &`. Backgrounded because the
 --- helper can block for the notification daemon's action lifetime, and this
---- backend's single event loop must keep answering the frontend's polls.
+--- backend's single event loop must keep answering the frontend.
 ---
 --- Windows (EXPERIMENTAL; docs/platforms.md lists the hardware checks): the
---- six slots travel as a <id>.notify JSON file --
+--- delivery slots travel as a <id>.notify JSON file --
 --- a file, not a command line, so quoting stays out of the contract -- and
 --- notify-action.ps1 is started through CreateProcessW above and exits after
 --- Show(). A click returns through Steam's own steam:// URL handling; only
 --- then does the frontend request a short, route-aware focus helper.
----
---- macOS: not implemented. sh is there but notify-send and gdbus are not;
---- the helper would fail on its own, and does so loudly, but nothing is
---- gained by spawning it. The delivery design (terminal-notifier or alerter)
---- is docs/platforms.md.
----
---- Until macOS lands this logs and returns false there, so an install on
---- that platform fails in the log rather than in silence.
 local function spawn_helper(title, body, raw_image, url, suppress_popup)
-    if IS_MACOS then
-        log_line("error", "unsupported platform: macos"
-            .. " delivery is not implemented, notification dropped")
-        return false
-    end
     if IS_WINDOWS then
         notify_seq = notify_seq + 1
         local id = tostring(os.time()) .. "-" .. tostring(notify_seq)
@@ -370,7 +323,8 @@ function Notify(title, body, image, url, suppressPopup)
     -- and tools/test-backend. A missing helper or host tool was already
     -- reported loudly at load; "unavailable" keeps Steam's toast. "ok" means
     -- the helper was launched, not that a banner was displayed.
-    if not IS_MACOS and not HELPER_READY then return "unavailable" end
+    if not PLATFORM then return "unsupported" end
+    if not HELPER_READY then return "unavailable" end
     if not spawn_helper(title, body, raw_image, url, suppress_popup) then
         return "unsupported"
     end
@@ -409,17 +363,10 @@ function Log(line)
     return "ok"
 end
 
---- The current user's steamid64, from loginusers.vdf ("MostRecent" "1").
---- Server-notification routes point at the user's own community pages
---- (profiles/<steamid64>/tradeoffers and the like), exactly as Steam's own
---- click handlers build them; the frontend has no filesystem, so this end
---- supplies the id.
----
---- Millennium's own answer for the Steam directory, or nil. The registry
---- SteamPath on Windows, ~/.steam/steam/ on Linux, and on macOS the app
---- bundle's MacOS directory, which is not where Steam keeps its data.
---- Millennium documents that it need not be where Millennium itself lives,
---- which is fine; the files wanted here belong to Steam.
+--- Millennium's own answer for the Steam directory, or nil: the registry
+--- SteamPath on Windows, ~/.steam/steam/ on Linux. Millennium documents that
+--- it need not be where Millennium itself lives, which is fine; the files
+--- wanted here belong to Steam.
 local function millennium_steam_dir()
     local ok, steam = pcall(function() return millennium.steam_path() end)
     if ok and type(steam) == "string" and steam ~= "" then
@@ -428,110 +375,6 @@ local function millennium_steam_dir()
     return nil
 end
 
---- Every directory Steam's data (config/, appcache/) may live in on this
---- platform, most authoritative first; the caller takes the first that has
---- the file it wants. Millennium's answer leads. Linux then tries the native
---- locations before Steam's Flatpak per-app directory as the host sees it
---- (inside the sandbox $HOME-relative paths already resolve there through
---- --persist=., so the native entries cover that case too). macOS adds the
---- Application Support data directory the bundle answer leaves out. Windows
---- has no guess: the registry is the only source, and Millennium reads it.
-local function steam_dir_candidates()
-    local dirs = { millennium_steam_dir() }
-    if IS_WINDOWS then return dirs end
-    local home = os.getenv("HOME") or ""
-    if IS_MACOS then
-        dirs[#dirs + 1] = join(home, "Library", "Application Support", "Steam")
-        return dirs
-    end
-    dirs[#dirs + 1] = join(home, ".steam", "steam")
-    dirs[#dirs + 1] = join(home, ".local", "share", "Steam")
-    local flatpak = join(home, ".var", "app", "com.valvesoftware.Steam")
-    dirs[#dirs + 1] = join(flatpak, ".local", "share", "Steam")
-    dirs[#dirs + 1] = join(flatpak, ".steam", "steam")
-    return dirs
-end
-
--- A restricted loginusers.vdf grammar: one users block of SteamID64 sections holding
--- string pairs; damage or ambiguity yields nil. tools/login-users.fixtures.tsv pins it.
-local function login_user(text)
-    local offset, invalid = 1, false
-    local function token()
-        while offset <= #text do
-            local char = text:sub(offset, offset)
-            if char:match("%s") then offset = offset + 1
-            elseif text:sub(offset, offset + 1) == "//" then
-                offset = (text:find("[\r\n]", offset + 2) or #text) + 1
-            elseif char == '"' then
-                offset = offset + 1
-                local value = '"'
-                while offset <= #text do
-                    char = text:sub(offset, offset)
-                    offset = offset + 1
-                    if char == '"' then return value end
-                    if char == "\\" then
-                        if offset > #text then invalid = true; return nil end
-                        char = text:sub(offset, offset)
-                        offset = offset + 1
-                    end
-                    value = value .. char
-                end
-                invalid = true; return nil
-            elseif char == "{" or char == "}" then offset = offset + 1; return char
-            else invalid = true; return nil end
-        end
-        return nil
-    end
-    local function string_value(value)
-        if value and value:sub(1, 1) == '"' then return value:sub(2) end
-    end
-    local name = string_value(token())
-    if not name or name:lower() ~= "users" or token() ~= "{" then return nil end
-    local accounts, recent, seen = {}, {}, {}
-    local value = token()
-    while value ~= "}" do
-        local id = string_value(value)
-        if not id or not id:match("^7656119%d%d%d%d%d%d%d%d%d%d$") or seen[id] or token() ~= "{" then return nil end
-        seen[id] = true
-        accounts[#accounts + 1] = id
-        local fields = {}
-        value = token()
-        while value ~= "}" do
-            local key, field = string_value(value), string_value(token())
-            if not key or not field then return nil end
-            key = key:lower()
-            if fields[key] then return nil end
-            fields[key] = true
-            if key == "mostrecent" and field == "1" then recent[#recent + 1] = id end
-            value = token()
-        end
-        value = token()
-    end
-    -- A trailing malformed token must not turn a damaged file into a valid identity.
-    if token() ~= nil or invalid or offset <= #text then return nil end
-    if #recent == 1 then return recent[1] end
-    if #recent == 0 and #accounts == 1 then return accounts[1] end
-    return nil
-end
-
-local function most_recent_steamid()
-    for _, dir in ipairs(steam_dir_candidates()) do
-        local handle = io.open(join(dir, "config", "loginusers.vdf"), "r")
-        if handle then
-            local text = handle:read("*a")
-            handle:close()
-            -- The first existing file is authoritative, including ambiguity or damage.
-            return login_user(text)
-        end
-    end
-    return nil
-end
-
----@ffi
----@return string
-function Identity()
-    return json.encode({ steamid64 = most_recent_steamid() })
-end
 
 --- The helper resolves game art under <steam>/appcache/librarycache, and
 --- only this end can ask Millennium where <steam> is. Handed over in a file
@@ -598,6 +441,11 @@ end
 
 --- Steam tracks focus inside nested Gamescope, not necessarily its host window.
 --- The optional Linux probe only answers for a uniquely identified wrapper.
+---
+--- Blocks this backend's event loop while it asks: at most 2000ms on Windows
+--- (the focus helper's wait, focus/windows.lua) and 500ms on Wayland (the
+--- foreign-toplevel roundtrip deadline, focus/wayland.lua). The frontend asks
+--- only at click time, for a running overlay app.
 ---@ffi
 ---@param appid number
 ---@return string
@@ -618,20 +466,17 @@ local function on_load()
     os.remove(LOG_FILE .. ".1")
 
     log_line("info", "backend loaded")
-    log_line("info", "platform: " .. PLATFORM
-        .. (FLATPAK_ID and (" flatpak: " .. FLATPAK_ID) or "")
-        .. " runtime: " .. RUNTIME_DIR)
+    log_line("info", "platform: " .. tostring(PLATFORM or OS) .. " runtime: " .. RUNTIME_DIR)
 
     publish_steam_dir()
 
     -- Each platform materializes what it runs: the sh helper on Linux and the
     -- PowerShell helper on Windows (-Setup registers its AUMID at every load,
-    -- idempotently). macOS has
-    -- no delivery yet and says so once here, and again per dropped
-    -- notification, so neither end is ever silent.
-    if IS_MACOS then
-        log_line("error", "desktop delivery is not implemented on macos"
-            .. " -- notifications will not be delivered (docs/platforms.md)")
+    -- idempotently). Any other OS says so once here; Notify then answers
+    -- "unsupported" and Steam keeps its own toasts.
+    if not PLATFORM then
+        log_line("error", "unsupported platform: " .. tostring(OS)
+            .. " -- Steam keeps its own toasts (docs/platforms.md)")
     else
         local helper, err = install_helper()
         HELPER_READY = helper ~= nil
@@ -655,6 +500,17 @@ local function on_load()
             if not spawn_windows_helper("-Setup") then
                 log_line("error", "helper -Setup could not run"
                     .. " -- toasts may be unbranded")
+            end
+        end
+        if PLATFORM == "linux" then
+            -- The Wayland reader checks its native ABI once, before first use;
+            -- a mismatch is reported here once and host focus stays unknown.
+            local ok, wayland = pcall(require, "focus.wayland")
+            if ok then
+                wayland.report = function(reason)
+                    log_line("error", "focus: wayland unavailable: " .. tostring(reason)
+                        .. " -- host focus stays unknown, delivery unaffected")
+                end
             end
         end
     end

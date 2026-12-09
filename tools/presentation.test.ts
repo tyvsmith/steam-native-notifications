@@ -10,19 +10,19 @@ let notifyReply: () => Promise<string> = async () => 'ok';
 const notifications: string[][] = [];
 const logs: string[] = [];
 const element = (type: any, props: any) => ({ type, props });
-let effect: (() => void) | undefined;
 let platformState: unknown = 'unknown';
-let resolvePlatform!: (value: string) => void;
-const platformReply = new Promise<string>((resolve) => { resolvePlatform = resolve; });
+// CEF's navigator.platform, as frontend/platform.ts reads it.
+const CEF_PLATFORM: Record<string, string> = { windows: 'Win32', linux: 'Linux x86_64', macos: 'MacIntel', unknown: '' };
+Reflect.set(globalThis, 'navigator', { get platform() { return CEF_PLATFORM[platformState as string]; } });
 
 mock.module('../frontend/millennium-diagnostics', () => ({ startMillenniumDiagnostics: () => () => {}, receiveControl: () => {} }));
 mock.module('react/jsx-runtime', () => ({ jsx: element, jsxs: element, Fragment: 'fragment' }));
 mock.module('react', () => ({
     Fragment: 'fragment',
     createElement: (type: any, props: any, ...children: any[]) => ({ type, props: { ...props, children } }),
-	useState: (initial: unknown) => [typeof initial === 'object' ? settings() : initial === 'unknown' ? platformState : initial, (value: unknown) => { if (initial === 'unknown') platformState = value; }],
+	useState: (initial: unknown) => [typeof initial === 'object' ? settings() : initial, () => {}],
 	useRef: (initial: unknown) => ({ current: initial }),
-	useEffect: (callback: () => void) => { effect = callback; },
+	useEffect: () => {},
 }));
 mock.module('millennium', () => ({
 	definePlugin: (fn: any) => fn,
@@ -42,7 +42,7 @@ mock.module('millennium', () => ({
 	ffi: (name: string) => (...args: string[]) => {
 		if (name === 'Notify') { notifications.push(args); return notifyReply(); }
 		if (name === 'Log') logs.push(args[0]);
-		return name === 'Platform' ? platformReply : Promise.resolve('{}');
+		return Promise.resolve('{}');
 	},
 }));
 Reflect.set(globalThis, 'window', { setInterval: () => 1, clearInterval() {} });
@@ -91,7 +91,7 @@ beforeEach(() => {
 	platformState = 'windows';
 });
 
-test('stash Steam handler before waiting for platform discovery', async () => {
+test('stash Steam handler before the popup can be torn down', async () => {
 	set('notificationCenterOnlyOutsideGame', true);
 	const doc: any = { body: { innerText: 'Test notification' }, images: [] };
 	const fiber = { tag: 4, stateNode: { containerInfo: { ownerDocument: doc } }, memoizedProps: { onClick() {} } };
@@ -99,9 +99,7 @@ test('stash Steam handler before waiting for platform discovery', async () => {
 	onPopup({ window: { name: `notificationtoasts_${++sequence}_desktop`, document: doc, close() {} } });
 	await flush();
 	const stashedBeforeProbe = logs.some((line) => line.includes('stashed=onClick'));
-	// Steam can destroy the popup while the backend query is pending.
 	doc.querySelectorAll = (): unknown[] => [];
-	resolvePlatform('windows');
 	await flush();
 	expect(stashedBeforeProbe).toBe(true);
 	expect(notifications).toHaveLength(1);
@@ -200,14 +198,6 @@ for (const platform of ['linux', 'macos', 'unknown']) {
 		expect(toggles()).toHaveLength(1);
 	});
 }
-
-test('panel resolves backend platform after mounting', async () => {
-	platformState = 'unknown';
-	SettingsPanel();
-	effect?.();
-	await flush();
-	expect(toggles()).toHaveLength(3);
-});
 
 test('non-Windows delivery ignores saved Notification Center preferences', () => {
 	const preferences = { ...DEFAULTS, notificationCenterOnlyOutsideGame: true, notificationCenterOnlyInGame: true };

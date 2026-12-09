@@ -2,11 +2,7 @@
 -- snapshot() returns { {app_id, active}, ... }, or nil when unavailable.
 local M = {}
 
-local native
-local function api()
-    if native then return native end
-    local ffi = require('ffi')
-    ffi.cdef[[
+local CDEF = [[
         struct wl_proxy;
         struct wl_interface;
         struct wl_message { const char *name; const char *signature;
@@ -41,10 +37,94 @@ local function api()
         int close(int);
         int poll(struct snn_pollfd *, unsigned long, int);
         int clock_gettime(int, struct snn_timespec *);
-    ]]
-    native = {ffi = ffi, wl = ffi.load('libwayland-client.so.0')}
-    return native
+]]
+
+-- Every symbol CDEF declares, so a mismatch is found before the first call
+-- rather than as a crash inside it.
+local WAYLAND_SYMBOLS = {
+    'wl_display_connect_to_fd', 'wl_display_disconnect', 'wl_display_get_fd',
+    'wl_display_dispatch_pending', 'wl_display_prepare_read', 'wl_display_cancel_read',
+    'wl_display_read_events', 'wl_display_flush', 'wl_proxy_marshal_array_constructor_versioned',
+    'wl_proxy_add_dispatcher', 'wl_proxy_destroy',
+    'wl_registry_interface', 'wl_callback_interface', 'wl_output_interface',
+}
+local LIBC_SYMBOLS = {'socket', 'connect', 'close', 'poll', 'clock_gettime'}
+
+-- The x86-64/aarch64 Linux layouts the declarations above assume.
+local SIZES = {
+    ['struct wl_message'] = 24, ['struct wl_interface'] = 40, ['struct wl_array'] = 24,
+    ['union wl_argument'] = 8, ['struct snn_pollfd'] = 8, ['struct snn_timespec'] = 16,
+    ['struct snn_sockaddr_un'] = 110,
+}
+
+-- wl_output grew a method at v3 (release) and two events at v4 (name,
+-- description); registry and callback have not changed since v1.
+local function interface_counts(name, version)
+    if name == 'wl_registry' then return 1, 2 end
+    if name == 'wl_callback' then return 0, 1 end
+    if version >= 4 then return 1, 6 end
+    return version >= 3 and 1 or 0, 4
 end
+
+M.SIZES, M.WAYLAND_SYMBOLS, M.LIBC_SYMBOLS = SIZES, WAYLAND_SYMBOLS, LIBC_SYMBOLS
+
+--- Load libwayland and check every assumption the reader makes about it,
+--- once. Returns { ffi, wl } or nil and the first mismatch. libwayland's
+--- dispatcher calling convention cannot be checked from here: a changed
+--- dispatcher signature is undetectable until a callback runs.
+function M.check(ffi, load)
+    if ffi.os ~= 'Linux' then return nil, 'not Linux: ' .. tostring(ffi.os) end
+    if not (ffi.abi('64bit') and ffi.abi('le')) then return nil, 'not a 64-bit little-endian ABI' end
+    -- ffi.cdef refuses a second declaration; one per LuaJIT state is enough.
+    if not pcall(ffi.typeof, 'struct snn_sockaddr_un') then
+        local declared, err = pcall(ffi.cdef, CDEF)
+        if not declared then return nil, 'declarations rejected: ' .. tostring(err) end
+    end
+    local loaded, wl = pcall(load or ffi.load, 'libwayland-client.so.0')
+    if not loaded then return nil, 'libwayland-client.so.0 not loadable: ' .. tostring(wl) end
+    for _, name in ipairs(WAYLAND_SYMBOLS) do
+        if not pcall(function() return wl[name] end) then return nil, 'missing symbol ' .. name end
+    end
+    for _, name in ipairs(LIBC_SYMBOLS) do
+        if not pcall(function() return ffi.C[name] end) then return nil, 'missing libc symbol ' .. name end
+    end
+    for ctype, size in pairs(SIZES) do
+        if ffi.sizeof(ctype) ~= size then
+            return nil, ctype .. ' is ' .. tostring(ffi.sizeof(ctype)) .. ' bytes, expected ' .. size
+        end
+    end
+    for _, expected in ipairs({'wl_registry', 'wl_callback', 'wl_output'}) do
+        local interface = wl[expected .. '_interface']
+        local name = interface.name ~= nil and ffi.string(interface.name) or nil
+        local version = tonumber(interface.version)
+        if name ~= expected or not version or version < 1 then
+            return nil, expected .. '_interface reports ' .. tostring(name) .. ' v' .. tostring(version)
+        end
+        local methods, events = interface_counts(name, version)
+        if interface.method_count ~= methods or interface.event_count < events
+            or (name ~= 'wl_output' and interface.event_count ~= events) then
+            return nil, string.format('%s v%d has %d methods and %d events, expected %d and %d',
+                name, version, interface.method_count, interface.event_count, methods, events)
+        end
+    end
+    return {ffi = ffi, wl = wl}
+end
+
+-- Checked once per session and remembered: a mismatch is reported through
+-- M.report (main.lua logs it) the first time and focus stays unknown after.
+local native, unavailable
+local function api()
+    if native or unavailable then return native, unavailable end
+    local ok, result, reason = pcall(function()
+        return M.check(require('ffi'))
+    end)
+    if ok and result then native = result; return native end
+    unavailable = ok and reason or tostring(result)
+    pcall(M.report, unavailable)
+    return nil, unavailable
+end
+
+function M.report() end
 
 -- Only version 1 events are bound. libwayland owns binary decoding and framing.
 -- Protocol: wlr-protocols/unstable/wlr-foreign-toplevel-management-unstable-v1.xml
@@ -72,7 +152,8 @@ end
 local function snapshot()
     local display_name, runtime = os.getenv('WAYLAND_DISPLAY'), os.getenv('XDG_RUNTIME_DIR')
     if not display_name or not runtime then return nil end
-    local a = api()
+    local a, reason = api()
+    if not a then return nil, reason end
     local ffi, wl = a.ffi, a.wl
     local definitions = interfaces(ffi, wl)
     local path = display_name:sub(1, 1) == '/' and display_name or runtime .. '/' .. display_name

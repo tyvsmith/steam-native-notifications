@@ -13,7 +13,6 @@ import { ffi } from 'millennium';
 
 export type NotifyResult = 'ok' | 'unavailable' | 'unsupported';
 export type HostFocus = 'game' | 'desktop' | 'unknown';
-export type BackendPlatform = 'windows' | 'linux' | 'macos' | 'unknown';
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
 	return allowed.includes(value as T) ? (value as T) : fallback;
@@ -28,21 +27,6 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
 export async function notify(title: string, body: string, image: string, url: string, suppressPopup: boolean): Promise<NotifyResult> {
 	const result = await ffi<[string, string, string, string, string], string>('Notify')(title, body, image, url, String(suppressPopup));
 	return oneOf<NotifyResult>(result, ['ok', 'unavailable', 'unsupported'], 'unavailable');
-}
-
-/** The signed-in user's steamid64 from loginusers.vdf, or null. */
-export async function identity(): Promise<string | null> {
-	const raw = await ffi<[], string>('Identity')();
-	try {
-		const id = JSON.parse(raw)?.steamid64;
-		return typeof id === 'string' ? id : null;
-	} catch {
-		return null;
-	}
-}
-
-export async function platform(): Promise<BackendPlatform> {
-	return oneOf<BackendPlatform>(await ffi<[], string>('Platform')(), ['windows', 'linux', 'macos'], 'unknown');
 }
 
 export async function log(line: string): Promise<void> {

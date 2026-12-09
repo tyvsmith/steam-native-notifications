@@ -10,6 +10,9 @@ import * as routesModule from '../frontend/routes';
 import * as urlstoreModule from '../frontend/urlstore';
 import * as identityModule from '../frontend/identity';
 import * as notificationModule from '../frontend/notification';
+
+/** Steam's client state, as identity.ts reads it. */
+function signIn(id: unknown) { Reflect.set(globalThis, 'App', { m_CurrentUser: { strSteamID: id } }); return identityModule.steamId(); }
 import * as schemaModule from '../frontend/generated/notifications';
 
 // Fixtures feed deliberately malformed shapes; the modules are untyped here.
@@ -36,7 +39,7 @@ const TEMPLATES = {
 	SteamIDAchievementsPage: 'https://steamcommunity.com/%mystuff%/stats/appid/%p1%/achievements/',
 };
 urlstore.seedUrlTemplates(TEMPLATES);
-identity.setIdentity('76561197960287930');
+signIn('76561197960287930');
 
 // --- clientRoute -----------------------------------------------------------
 
@@ -63,9 +66,9 @@ is('clientRoute unknown type opens Steam generally', routes.clientRoute(999, {})
 
 // Null discipline: a rule missing its identity, template, or a well-formed
 // field must drop the route, never emit a broken URL.
-identity.setIdentity(undefined);
+signIn(undefined);
 is('clientRoute 5 without identity routes nothing', routes.clientRoute(5, { appid: 570 }), null);
-identity.setIdentity('76561197960287930');
+signIn('76561197960287930');
 is('clientRoute 5 with a string appid routes nothing', routes.clientRoute(5, { appid: '570' }), null);
 is('clientRoute 5 with appid 0 routes nothing', routes.clientRoute(5, { appid: 0 }), null);
 is('clientRoute 3 rejects a non-17-digit steamid', routes.clientRoute(3, { steamid: '12345' }), null);
@@ -148,13 +151,13 @@ urlstore.seedUrlTemplates(TEMPLATES);
 
 // --- identity --------------------------------------------------------------
 
-is('setIdentity accepts a steamid64', identity.setIdentity('76561197960287930'), '76561197960287930');
+is('steamId accepts a steamid64', signIn('76561197960287930'), '76561197960287930');
 is('myProfilePath addresses the profile', identity.myProfilePath(), 'profiles/76561197960287930');
-is('setIdentity rejects 16 digits', identity.setIdentity('7656119796028793'), null);
+is('steamId rejects 16 digits', signIn('7656119796028793'), null);
 is('myProfilePath without identity is null', identity.myProfilePath(), null);
-is('setIdentity rejects non-digits', identity.setIdentity('7656119796028793x'), null);
-is('setIdentity rejects a non-string', identity.setIdentity(76561197960287930), null);
-identity.setIdentity('76561197960287930');
+is('steamId rejects non-digits', signIn('7656119796028793x'), null);
+is('steamId rejects a non-string', signIn(76561197960287930), null);
+signIn('76561197960287930');
 
 // --- notificationFromToast -------------------------------------------------
 
