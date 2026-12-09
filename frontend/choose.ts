@@ -1,6 +1,6 @@
 /**
  * Which stashed handler a click may invoke -- pure logic, import-free so
- * tools/test-frontend can lock it offline. Selection accepts only proof:
+ * tools/frontend.test.ts can lock it offline. Selection accepts only proof:
  * `twin` (the deepest onClick that IS (===) an onActivate seen shallower --
  * Steam drills the handler object down the toast's wrapper chain, and only
  * the DOM end carries the toast-dismissal bookkeeping) or `sole` (every

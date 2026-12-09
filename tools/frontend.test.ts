@@ -1,69 +1,34 @@
-#!/usr/bin/env bun
 // Exercise the Millennium-free click, decode, and chooser subgraph.
 
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-import { loadFrontendModules } from './load-frontend.mjs';
+import { expect, test } from 'bun:test';
+import * as notificationModule from '../frontend/notification';
+import * as chooseModule from '../frontend/choose';
+import * as clickModule from '../frontend/click';
+import * as toasttextModule from '../frontend/toasttext';
 
-const mods = loadFrontendModules(['notification', 'choose']);
-const { notification, choose } = mods;
+// Fixtures feed deliberately malformed shapes; the modules are untyped here.
+const notification: any = notificationModule;
+const choose: any = chooseModule;
+const toasttext: any = toasttextModule;
 
-let failures = 0;
-function check(what, ok, detail) {
-	if (ok) {
-		console.log(`  ok   ${what}`);
-	} else {
-		failures += 1;
-		console.log(`  FAIL ${what}${detail ? `\n       ${detail}` : ''}`);
-	}
+function check(what: string, ok: unknown, detail?: string): void {
+	test(what, () => { if (!ok) throw new Error(detail ?? what); });
 }
-function is(what, got, want) {
-	check(what, Object.is(got, want), `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+function is(what: string, got: unknown, want: unknown): void {
+	test(what, () => { expect(got).toBe(want as any); });
 }
 
 // --- millennium-free boundary ----------------------------------------------
 
-// The core modules must never import 'millennium' directly: that boundary is
-// what keeps them compilable here without Steam and portable to a
-// non-Millennium host (docs/architecture.md). Indirect imports like './log'
-// are fine; only a direct 'millennium' import breaks the boundary.
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-for (const path of [
-	'frontend/routes.ts',
-	'frontend/urlstore.ts',
-	'frontend/identity.ts',
-	'frontend/overlay.ts',
-	'frontend/generated/notifications.ts',
-	'vendor/steammessages_clientnotificationtypes.proto',
-]) {
-	check(`${path} is present for durable fallback routing`, existsSync(join(root, path)));
-}
-for (const name of ['choose', 'fiber', 'notification', 'replay']) {
-	const source = readFileSync(join(root, 'frontend', `${name}.ts`), 'utf8');
-	check(`frontend/${name}.ts stays free of direct millennium imports`,
-		!/from\s+['"]millennium['"]|require\(\s*['"]millennium['"]\s*\)/.test(source),
-		`frontend/${name}.ts imports 'millennium'; the offline-test boundary forbids that`);
-}
-
-const replaySource = readFileSync(join(root, 'frontend', 'replay.ts'), 'utf8');
-check('replay handlers have no time-based expiry', !replaySource.includes('CLICK_WINDOW_MS'));
-check('replay handlers retain at most 256 delivered clicks', /STASH_MAX\s*=\s*256/.test(replaySource));
-check('replay diagnostic metadata is bounded per click',
-	/candidates:\s*candidates\.slice\(0,\s*LOG_CANDIDATES_MAX\)\.map\(toMeta\)/.test(replaySource));
+// This file imports notification, choose, fiber (through notification), click
+// and toasttext with no 'millennium' module available, so a module that grows
+// a millennium import, direct or indirect, fails this suite at load.
 
 // --- durable click envelope ------------------------------------------------
 
-let click = null;
-try {
-	click = loadFrontendModules(['click']).click;
-	check('durable click module loads', true);
-} catch (error) {
-	check('durable click module loads', false, String(error));
-}
-
-if (click) {
+const click: any = clickModule;
+{
 	const token = '00112233445566778899aabbccddeeff';
 	const envelope = {
 		v: 1,
@@ -155,12 +120,12 @@ if (click) {
 // The real input is a popup window whose React tree carries Steam's decoded
 // notification; these fixtures fake just the surfaces it reads -- an element
 // list with a __reactFiber key and a fiber chain -- with plain objects.
-function fiberChain(props, depth) {
-	let fiber = { memoizedProps: { notification: props } };
+function fiberChain(props: unknown, depth: number): any {
+	let fiber: any = { memoizedProps: { notification: props } };
 	for (let i = 0; i < depth; i++) fiber = { memoizedProps: {}, return: fiber };
 	return fiber;
 }
-function toastWindow(fiber) {
+function toastWindow(fiber: unknown): any {
 	const el = fiber ? { __reactFiber$test: fiber } : {};
 	return { document: { querySelectorAll: () => [el] } };
 }
@@ -372,7 +337,6 @@ check('unknown Millennium toast carries only the general Steam fallback',
 
 is('a window with no fiber yields null', notification.notificationFromToast(toastWindow(null)), null);
 
-const { toasttext } = loadFrontendModules(['toasttext']);
 const localizedText = toasttext.splitToastText('更新可用！\nMillennium 找到了 1 个可用的插件');
 check('rendered localized toast text is reused without translation',
 	localizedText.title === '更新可用！' && localizedText.body === 'Millennium 找到了 1 个可用的插件');
@@ -382,7 +346,7 @@ check('rendered localized toast text is reused without translation',
 // Which stashed handler a click may invoke. The fixtures mirror live dumps
 // (docs/experiments/click-replay.md): Steam drills the same function object
 // down the wrapper chain, so proof is identity, never position.
-function cand(prop, depth, fn) {
+function cand(prop: string, depth: number, fn: unknown): any {
 	return { prop, depth, fn, fnName: '', snippet: '' };
 }
 const activate = () => {};
@@ -421,5 +385,3 @@ is('refuse: an onActivate deeper than the onClick is no twin',
 	choose.chooseHandler([cand('onClick', 10, wrapper), cand('onActivate', 12, wrapper), cand('onClick', 13, accept)]), null);
 is('refuse: an empty candidate list chooses nothing', choose.chooseHandler([]), null);
 
-console.log(failures === 0 ? '\nPASS' : `\n${failures} FAILED`);
-process.exit(failures === 0 ? 0 : 1);

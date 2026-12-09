@@ -1,4 +1,4 @@
-#!/usr/bin/env lua5.4
+#!/usr/bin/env luajit
 -- Exercise backend/main.lua without Steam.
 --
 -- `luac -p` only proves the file parses. Both times this backend broke it was a
@@ -1024,6 +1024,9 @@ end
 io.popen("mkdir -p '" .. win_local .. "'"):close()
 local win_runtime = win_local .. "\\steam-native-notifications"
 
+local real_ffi = package.loaded.ffi
+package.loaded.ffi = nil
+package.preload["ffi"] = function() error("ffi hidden by the test") end
 logged = {}
 executed = {}
 local win_plugin = dofile(root .. "/backend/main.lua")
@@ -1042,8 +1045,8 @@ check("windows: load marks delivery experimental", win_experimental)
 check("windows: the PowerShell helper is materialized", win_helper)
 check("windows: helper matches the packed asset",
 	slurp(win_runtime .. "\\notify-action.ps1") == slurp(root .. "/tools/notify-action.ps1"))
--- This runner is PUC Lua: require("ffi") fails, so setup must degrade to a
--- log line, never a load failure.
+-- Millennium's host is LuaJIT, whose real ffi has no kernel32 here. The test
+-- hides it, so setup must degrade to a log line, never a load failure.
 check("windows: setup failure without ffi is logged", win_setup_failed)
 check("windows: runtime directory lives under LOCALAPPDATA",
 	slurp(win_runtime .. "\\plugin.log") ~= nil
@@ -1067,10 +1070,12 @@ check("windows: the missing ffi is logged", win_dropped)
 local leftover = io.popen("ls '" .. tmp_cache .. "' | grep -c '\\.notify$'"):read("*l")
 check("windows: the payload file is removed on a failed spawn", leftover == "0", tostring(leftover))
 
--- With ffi present (stubbed: this runner is PUC Lua), the spawn goes through
+-- With ffi present (stubbed: the real one has no kernel32 here), the spawn goes through
 -- CreateProcessW: the setup pass at load, then one PowerShell invocation per
 -- notification, with the five slots in a <id>.notify file the helper reads.
 local ffi_commands = {}
+-- Lua 5.1's require leaves a sentinel behind after a failed loader.
+package.loaded.ffi = nil
 package.preload["ffi"] = function()
 	local last_text
 	return {
@@ -1183,6 +1188,7 @@ local before_focus_probe = #ffi_commands
 check("windows+ffi: host focus is unknown without its helper", GameHostFocus(553850) == "unknown")
 check("windows+ffi: host focus spawns nothing without its helper", #ffi_commands == before_focus_probe, tostring(#ffi_commands))
 package.preload["ffi"] = nil
+package.loaded.ffi = real_ffi
 
 -- Identity: only millennium.steam_path is consulted (no ~/.steam guesses),
 -- joined with backslashes under the stub's trailing-slash answer.
@@ -1197,8 +1203,7 @@ package.config = posix_config
 
 -- ---------------------------------------------------------------------------
 -- The macOS branch. package.config says "/" there too, so main.lua asks
--- LuaJIT's jit.os; this runner is PUC Lua, so a jit table is planted for a
--- third load. HOME moves to a throwaway directory: the runtime directory
+-- LuaJIT's jit.os; a jit table answering OSX is planted for a third load. HOME moves to a throwaway directory: the runtime directory
 -- lands under ~/Library/Caches, delivery is refused the way Windows is (the
 -- sh helper has no notify-send to call), and Identity reads
 -- ~/Library/Application Support/Steam when steam_path answers the app
@@ -1208,6 +1213,7 @@ local mac_home = tmp_cache .. "/machome"
 io.popen("mkdir -p '" .. mac_home .. "'"):close()
 local mac_support = mac_home .. "/Library/Application Support/Steam"
 steam_dir = mac_support .. "/Steam.AppBundle/Steam/Contents/MacOS"
+local real_jit = jit
 jit = { os = "OSX" }
 os.getenv = function(name)
 	if name == "HOME" then return mac_home end
@@ -1260,7 +1266,7 @@ check("macos: Identity reads loginusers.vdf under Library/Application Support",
 check("macos: load publishes the bundle steam_path for the helper",
 	slurp(mac_runtime .. "/steam-dir") == steam_dir .. "\n", tostring(slurp(mac_runtime .. "/steam-dir")))
 
-jit = nil
+jit = real_jit
 steam_dir = tmp_cache .. "/steam"
 
 -- ---------------------------------------------------------------------------

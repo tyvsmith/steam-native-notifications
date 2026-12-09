@@ -1,20 +1,12 @@
 import { createDiagnosticLogger, diagnosticsVerbose } from '../shared/diagnostics';
 import { hostMethod } from './host';
+export { LOG_PREFIXES } from './logvocab';
 
 /**
  * Diagnostics for the whole frontend, kept out of index so any module can log
- * without importing the capture path.
- *
- * The prefixes written here are the plugin's observability contract:
- * tools/lib/snn.ts mirrors them as regexes and tools/capture greps the plugin
- * log with those. Three families are read — startup verdicts (`hook
- * installed`, `hook failed`, `helper`, `g_PopupManager never appeared`,
- * `steam-url: ...`), notification lines (`from-toast `, `toast <name> -> `,
- * `dev-fire`, `replay: ...`, `click-bridge`, `focus:`) and failure lines
- * (delivery, platform, suppression, unreadable payload, dropped, left open).
- * tools/snn.test.ts reads these producers and fails when a prefix in
- * tools/lib/snn.ts is no longer written verbatim by one of them, so renaming
- * a prefix here breaks the suite until snn.ts follows.
+ * without importing the capture path. The prefixes tools/capture reads are in
+ * logvocab.ts; renaming a written prefix breaks tools/snn.test.ts until that
+ * list follows.
  */
 const logLine = hostMethod('Log');
 

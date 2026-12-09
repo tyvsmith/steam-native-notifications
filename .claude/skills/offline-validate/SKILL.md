@@ -27,12 +27,13 @@ sl=$PWD/node_modules/.bin/starlight d=$(mktemp -d) && git clone -q . "$d" &&
   `PLUGIN_DIR` bugs, `toBase64`, `notificationFromToast`, `JSON.stringify` on a
   BigInt in a debug log). `tsc` catches the TS name errors; nothing catches a
   Lua nil global except `tools/test-backend`.
-- **`tools/test-backend`** (needs `lua5.4`) exercises backend/main.lua with
+- **`tools/test-backend`** (runs under `luajit`, Millennium's Lua runtime, so
+  5.4-only code fails here) exercises backend/main.lua with
   Millennium stubbed (config, assets, fs; the runtime cache directory is a
   throwaway under mktemp), plus notify-action's exposed seams (`--notification-url`,
   `--escape-markup`, `--resolve-icon`) with notify-send/gdbus shimmed.
   Output ends `PASS` or `N FAILED`.
-- **`tools/test-frontend`** compiles the Millennium-free frontend subgraph and
+- **`tools/frontend.test.ts`** loads the Millennium-free frontend subgraph and
   locks the toast decode (notification.ts) and the click chooser (choose.ts):
   the twin/sole/refuse rules that keep a replayed click from ever running the
   wrong handler. **Never loosen a refusal fixture** — the refusals encode the
