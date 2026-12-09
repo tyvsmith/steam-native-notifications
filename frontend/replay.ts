@@ -8,7 +8,7 @@ import { parseToastName, toastTree, type Toast, type ToastTree } from './toast';
  * invoked later by the click bridge. choose.ts decides which handler a
  * click may run; a toast it refuses stays unclickable, the mirror of a
  * Steam toast whose click does nothing. Known limit (measured,
- * docs/experiments/click-replay.md): the handler is frozen to the surface
+ * docs/decisions/click-replay.md): the handler is frozen to the surface
  * its toast rendered on.
  *
  * Every `replay: candidates` line is the health probe for the reflective

@@ -342,7 +342,7 @@ check('rendered localized toast text is reused without translation',
 // --- chooseHandler ---------------------------------------------------------
 
 // Which stashed handler a click may invoke. The fixtures mirror live dumps
-// (docs/experiments/click-replay.md): Steam drills the same function object
+// (docs/decisions/click-replay.md): Steam drills the same function object
 // down the wrapper chain, so proof is identity, never position.
 function cand(prop: string, depth: number, fn: unknown): any {
 	return { prop, depth, fn, fnName: '', snippet: '' };
