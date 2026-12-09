@@ -1,3 +1,5 @@
+import { findPopup } from './steam';
+
 /** Resolve only Steam's registered root-desktop container for a routed friend. */
 export function chatFocusTarget(fallback: string | null): string | null {
  try {
@@ -11,8 +13,7 @@ export function chatFocusTarget(fallback: string | null): string | null {
   const container = app?.m_UIStore?.GetAppContainerForChat?.(chat);
   const win = container?.m_window;
   if (!win || container.BIsClosed() || win.closed || win.document?.visibilityState !== 'visible') return null;
-  const popups: Iterable<any> = Reflect.get(globalThis, 'g_PopupManager')?.m_mapPopups?.values?.() ?? [];
-  if (![...popups].some(p => (p?.window ?? p?.m_popup) === win)) return null;
+  if (!findPopup(candidate => candidate === win)) return null;
   const title: unknown = win.document.title;
   if (typeof title !== 'string' || !title.trim() || title.length > 512 || /[\u0000-\u001f\u007f]/.test(title)) return null;
   return btoa(String.fromCharCode(...new TextEncoder().encode(title)));

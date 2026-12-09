@@ -40,6 +40,9 @@ Steam renders a toast (its own CEF popup window)
 ```
 
 `frontend/fiber.ts` owns the `__reactFiber` discovery both walkers share;
+`frontend/toast.ts` parses a toast's window name once and finds its portal
+root once, for decode, dismissal and replay; `frontend/steam.ts` owns the
+`g_PopupManager` lookups;
 `frontend/log.ts` owns `dlog`/`safeJson`; `frontend/logvocab.ts` holds the
 prefixes that are `tools/capture`'s grep contract; `frontend/settings-schema.ts` defines the settings and the panel policy,
 `frontend/settings.ts` keeps the live snapshot, and `SettingsPanel.tsx` (built

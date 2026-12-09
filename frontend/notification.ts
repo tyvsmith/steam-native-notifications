@@ -1,4 +1,4 @@
-import { firstFiber } from './fiber';
+import { toastTree, type ToastTree } from './toast';
 import { validSteamFallback } from './click';
 import { fieldsForType } from './generated/notifications';
 import {
@@ -94,15 +94,12 @@ function millenniumFallback(data: unknown): { kind: MillenniumKind; route: strin
  * event at all. Returns null when the tree cannot be read; the toast is still
  * delivered, just without the log detail.
  */
-export function notificationFromToast(win: Window): DecodedNotification | null {
+export function notificationFromTree(tree: ToastTree | null): DecodedNotification | null {
 	// Declared outside the try: a throw on a fiber ABOVE the notification must
 	// not discard an already-decoded result.
 	let decoded: DecodedNotification | null = null;
 	try {
-		const doc = win.document;
-		if (!doc) return null;
-
-		let fiber: any = firstFiber(doc);
+		let fiber: any = tree?.first;
 		if (!fiber) return null;
 		for (let depth = 0; fiber && depth < 30; depth++) {
 			const props = fiber.memoizedProps ?? fiber.pendingProps;
@@ -159,4 +156,9 @@ export function notificationFromToast(win: Window): DecodedNotification | null {
 		   decoded before the throw survives */
 	}
 	return decoded;
+}
+
+/** notificationFromTree for a popup window; the tests' entry point. */
+export function notificationFromToast(win: Window): DecodedNotification | null {
+	try { return notificationFromTree(toastTree(win)); } catch { return null; }
 }

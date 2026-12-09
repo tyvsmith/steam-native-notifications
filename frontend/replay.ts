@@ -1,7 +1,6 @@
 import { dlog } from './log';
 import { chooseHandler, type Candidate } from './choose';
-import { firstFiber } from './fiber';
-import { captureAppIdFromToastName } from './click';
+import { parseToastName, toastTree, type Toast, type ToastTree } from './toast';
 
 /**
  * The replay click path: a notification click re-runs the handler Steam
@@ -73,35 +72,6 @@ function fnMeta(fn: unknown): { fnName: string; snippet: string } {
 }
 
 /**
- * The toast popup is portal-rendered from the main window's React tree, so
- * the walk roots at the HostPortal fiber (tag 4) whose containerInfo lives
- * in the popup's document -- rooting any higher sweeps the whole Steam UI
- * (the 673-candidate incident in the experiment doc). Fallback when no
- * portal is found: the highest fiber whose stateNode is still in the popup
- * document.
- */
-function toastSubtreeRoot(fiber: any, doc: Document): { root: any; viaPortal: boolean } {
-	let cur = fiber;
-	let best = fiber;
-	for (let up = 0; cur && up < 80; up++) {
-		try {
-			if (cur.tag === 4 && cur.stateNode?.containerInfo?.ownerDocument === doc) {
-				return { root: cur, viaPortal: true };
-			}
-			const sn = cur.stateNode;
-			if (sn && typeof sn === 'object' && sn.ownerDocument === doc) best = cur;
-			// A host fiber in ANOTHER document means the portal boundary was
-			// passed without matching; everything above is main-window tree.
-			if (sn && typeof sn === 'object' && sn.ownerDocument && sn.ownerDocument !== doc) break;
-		} catch {
-			/* hostile getters must not stop the climb */
-		}
-		cur = cur.return;
-	}
-	return { root: best, viaPortal: false };
-}
-
-/**
  * Collect handler-bearing fibers breadth-first from the root, so the array
  * comes back shallowest-first.
  */
@@ -142,19 +112,16 @@ function collectCandidates(rootFiber: any): Candidate[] {
  * stashed without a handler so --replay inspect can still show what the
  * walk saw.
  */
-export function stashToastHandler(win: Window, name: string, token: string): boolean {
+export function stashToast(toast: Toast, tree: ToastTree | null, token: string): boolean {
+	const { name, captureAppId } = toast;
 	try {
-		const captureAppId = captureAppIdFromToastName(name);
 		if (captureAppId === null) return false;
-		const doc = win.document;
-		if (!doc) return false;
-		const fiber = firstFiber(doc);
-		if (!fiber) {
+		if (!tree) {
 			dlog(`replay: candidates ${name} n=0 (no fiber key in toast document)`);
 			return false;
 		}
 
-		const { root, viaPortal } = toastSubtreeRoot(fiber, doc);
+		const { root, viaPortal } = tree;
 		const candidates = collectCandidates(root);
 		const picked = chooseHandler(candidates);
 		const health = viaPortal ? '' : ' portal=miss';
@@ -193,6 +160,13 @@ export function stashToastHandler(win: Window, name: string, token: string): boo
 		dlog(`replay: walk failed for ${name}: (enable verboseDiagnostics for details)`, () => `replay: walk failed for ${name}: ${(e as Error)?.message ?? e}`);
 		return false;
 	}
+}
+
+/** stashToast for a popup window; the tests' entry point. */
+export function stashToastHandler(win: Window, name: string, token: string): boolean {
+	const toast = parseToastName(name);
+	if (!toast) return false;
+	try { return stashToast(toast, toastTree(win), token); } catch { return false; }
 }
 
 /** Dump the stash: names, ages, candidate metadata. The --replay inspect door. */
