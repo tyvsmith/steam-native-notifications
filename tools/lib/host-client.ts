@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import { probeMillennium, millenniumReadiness, millenniumCommand, refreshMillenniumSettings } from './millennium-control';
-import { preferenceDefaults } from '../../shared/settings-policy';
-import { normalizeSettings, validateSettingsPatch, type Settings } from '../../shared/settings';
-import { validateDevCommand } from '../../shared/dev-command';
+import { preferenceDefaults } from '../../frontend/settings-schema';
+import { normalizeSettings, validateSettingsPatch, type Settings } from '../../frontend/settings-schema';
+import { validateDevCommand } from '../../frontend/devcommand';
 import { mepCall } from './mep';
 import { captureReport } from './cli/capture-millennium';
 import { PLUGIN_ID } from './snn';

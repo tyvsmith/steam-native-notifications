@@ -41,7 +41,9 @@ Steam renders a toast (its own CEF popup window)
 
 `frontend/fiber.ts` owns the `__reactFiber` discovery both walkers share;
 `frontend/log.ts` owns `dlog`/`safeJson`; `frontend/logvocab.ts` holds the
-prefixes that are `tools/capture`'s grep contract; `frontend/settings.ts` + `SettingsPanel.tsx` hold independent
+prefixes that are `tools/capture`'s grep contract; `frontend/settings-schema.ts` defines the settings and the panel policy,
+`frontend/settings.ts` keeps the live snapshot, and `SettingsPanel.tsx` (built
+from Millennium's own components) holds independent
 Steam/OS controls for desktop and game contexts, Windows Notification Center-only
 controls, and the test door behind `devMode`; `frontend/presentation.ts` resolves
 a captured toast's policy and `frontend/platform.ts` caches the backend platform;
@@ -321,9 +323,10 @@ action.
   `frontend/backend.ts`; the retired `callable` transport could not order a
   multi-key object. Millennium 3.5+ returns a Lua string as the plain string,
   and backend.ts decodes each answer once.
-- Settings are per-key values in Millennium's config store (`usePluginConfig`
-  in the panel, `pluginConfig`/`subscribePluginConfig` behind `settings()`);
-  successful panel writes update the runtime snapshot immediately. CLI writes
+- Settings are per-key values in Millennium's config store, read whole through
+  `pluginConfig.getAll` and kept current by one `subscribePluginConfig`
+  listener; the panel re-reads that snapshot on each change, so a backend,
+  `tools/config` or `tools/mep` write shows while it is open. Successful panel writes update the runtime snapshot immediately. CLI writes
   request one explicit reload through the push control channel and report
   whether the live frontend acknowledged it. No idle settings or command poll
   runs. Missing settings use defaults; obsolete development settings have no

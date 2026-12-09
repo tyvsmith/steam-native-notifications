@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { DEFAULTS, SETTINGS_SCHEMA, normalizeSettings, settingSupported, validateSettingsPatch } from './settings';
+import { DEFAULTS, SETTINGS_SCHEMA, normalizeSettings, settingSupported, validateSettingsPatch } from '../frontend/settings-schema';
 
 test('schema preserves ten defaults, platform availability and strict write validation', () => {
     expect(Object.keys(SETTINGS_SCHEMA)).toHaveLength(10);

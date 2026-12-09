@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'bun:test';
-import { DEFAULTS } from '../shared/settings';
+import { DEFAULTS } from '../frontend/settings-schema';
 
 let failRead = false, failSetKey = '', exitOnRefresh = false, millennium = true, running = true;
 let refreshes = 0, refreshed = true, probeError = 'ENOENT', readiness: any = null;

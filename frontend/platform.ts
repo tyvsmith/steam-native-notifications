@@ -1,5 +1,5 @@
 import { platform } from './backend';
-import type { Platform } from '../shared/settings';
+import type { Platform } from './settings-schema';
 
 const PLATFORM_TIMEOUT_MS = 1500;
 let pending: Promise<Platform> | undefined;

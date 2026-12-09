@@ -1,11 +1,10 @@
 import type * as React from 'react';
 
-/** Both host panels serialize writes and ignore reads started before a write. */
+/** The panel serializes writes and ignores reads started before a write. */
 export function useSettingsActions(react: typeof React) {
     const [busy, setBusy] = react.useState(false);
     const [message, setMessage] = react.useState('');
     const [error, setError] = react.useState('');
-    const [confirmReset, setConfirmReset] = react.useState(false);
     const active = react.useRef(false);
     const operation = react.useRef(false);
     const generation = react.useRef(0);
@@ -32,7 +31,7 @@ export function useSettingsActions(react: typeof React) {
         try {
             const value = await action();
             if (active.current && current === generation.current) {
-                setMessage(apply(value)); setConfirmReset(false);
+                setMessage(apply(value));
             }
         } catch (cause) {
             if (active.current && current === generation.current) setError(cause instanceof Error ? cause.message : 'Operation failed');
@@ -45,5 +44,5 @@ export function useSettingsActions(react: typeof React) {
             }
         }
     };
-    return { busy, message, error, confirmReset, setConfirmReset, refresh, run };
+    return { busy, message, error, refresh, run };
 }

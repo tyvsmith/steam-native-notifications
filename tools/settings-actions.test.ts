@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { useSettingsActions } from './settings-actions';
+import { useSettingsActions } from '../frontend/settings-actions';
 
 function panel() {
     const state: unknown[] = [];
@@ -52,13 +52,12 @@ test('unmount discards late results and their render callbacks', async () => {
     expect(applied).toBe(false); expect(state).toEqual(before);
 });
 
-test('failed operations retain confirmation and allow retry', async () => {
+test('failed operations report the error and allow retry', async () => {
     const { actions, state } = panel();
-    actions.setConfirmReset(true);
     await actions.run(async () => { throw new Error('Service unavailable'); }, () => 'Impossible');
-    expect(state).toEqual([false, '', 'Service unavailable', true]);
+    expect(state).toEqual([false, '', 'Service unavailable']);
     await actions.run(async () => {}, () => 'Defaults restored.');
-    expect(state).toEqual([false, 'Defaults restored.', '', false]);
+    expect(state).toEqual([false, 'Defaults restored.', '']);
 });
 
 test('latest read wins over an older snapshot', async () => {

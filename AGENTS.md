@@ -149,9 +149,11 @@ direct calls). `notify(title, body, image, url, suppressPopup)` lands on the
 Lua parameters in order. Millennium 3.5+ returns a Lua string as the plain
 string; backend.ts decodes each answer once.
 
-**Settings live per-key in Millennium's config store.** The panel uses
-`usePluginConfig`; the `settings()` snapshot loads via `pluginConfig.getAll`
-and stays current through `subscribePluginConfig`. Missing values use defaults;
+**Settings live per-key in Millennium's config store.** `frontend/settings.ts`
+reads the whole store with `pluginConfig.getAll` and stays current through
+`subscribePluginConfig`; the panel re-reads that snapshot on every change
+rather than holding per-row `usePluginConfig` state, because visibility and
+disabling span rows. Missing values use defaults;
 obsolete development settings are ignored. A write from any source (panel, backend,
 `tools/config`, `tools/mep`) reaches a running frontend without a restart.
 
@@ -236,7 +238,13 @@ frontend/logvocab.ts      the log-prefix vocabulary tools/capture greps
 frontend/clickbridge.ts   replay on matching surface; live-focus fallback otherwise
 frontend/backend.ts       the typed ffi bridge to backend/main.lua
 frontend/devfire.ts       tools/fire door, gated by a setting
-frontend/SettingsPanel.tsx settings panel; settings.ts, per-key config store
+frontend/SettingsPanel.tsx settings panel, built from Millennium's components
+frontend/settings.ts      the live settings snapshot over the config store
+frontend/settings-schema.ts keys, defaults, validation and panel policy
+                          (Millennium-free, so tools import it)
+frontend/settings-actions.ts the panel's write serialization
+frontend/devcommand.ts    dev-door command validation (tools/fire, devfire.ts)
+frontend/diagnostics.ts   the verbose-diagnostics gate behind dlog
 backend/main.lua          marshaller + per-OS spawn seam (Millennium Lua host)
 tools/notify-action       POSIX delivery; live action launches canonical URL,
                           Quickshell gets Quattro's fixed argv history hint

@@ -1,8 +1,8 @@
-import { setVerboseDiagnostics } from '../shared/diagnostics';
+import { setVerboseDiagnostics } from './diagnostics';
 import { pluginConfig, subscribePluginConfig } from 'millennium';
-import { DEFAULTS, isSettingKey, normalizeSettings, validateSettingsPatch, type Settings } from '../shared/settings';
-export { DEFAULTS } from '../shared/settings';
-export type { Settings } from '../shared/settings';
+import { DEFAULTS, isSettingKey, normalizeSettings, validateSettingsPatch, type Settings } from './settings-schema';
+export { DEFAULTS } from './settings-schema';
+export type { Settings } from './settings-schema';
 
 // Millennium can miss config pushes into the plugin's isolated world. Publish
 // completed reads and writes locally so the panel and delivery use one snapshot.
