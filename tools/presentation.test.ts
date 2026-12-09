@@ -51,7 +51,7 @@ Reflect.set(globalThis, 'g_PopupManager', {
 	AddPopupDestroyedCallback() { return { Unregister() {} }; },
 });
 
-const { DEFAULTS, settings, loadSettings, settingsHost } = await import('../frontend/settings');
+const { DEFAULTS, settings, loadSettings, writeSettings } = await import('../frontend/settings');
 const { presentationFor } = await import('../frontend/presentation');
 const { SettingsPanel } = await import('../frontend/SettingsPanel');
 const { default: plugin } = await import('../frontend/index');
@@ -101,7 +101,7 @@ test('stash Steam handler before waiting for platform discovery', async () => {
 	const stashedBeforeProbe = logs.some((line) => line.includes('stashed=onClick'));
 	// Steam can destroy the popup while the backend query is pending.
 	doc.querySelectorAll = (): unknown[] => [];
-	resolvePlatform('"windows"');
+	resolvePlatform('windows');
 	await flush();
 	expect(stashedBeforeProbe).toBe(true);
 	expect(notifications).toHaveLength(1);
@@ -132,7 +132,7 @@ for (const surface of ['desktop', 'game'] as const) {
 			await flush();
 			expect(notifications).toHaveLength(os ? 1 : 0);
 			expect(popup.dismissed()).toBe(steam ? 0 : 1);
-			if (os) expect(notifications[0][5]).toBe(String(history));
+			if (os) expect(notifications[0][4]).toBe(String(history));
 			else expect(logs.some((line) => line.startsWith('replay: candidates'))).toBe(false);
 		});
 	}
@@ -162,7 +162,7 @@ test('capture freezes settings while delivery acknowledgement is pending', async
 	const popup = toast();
 	await flush();
 	set('showSteamOutsideGame', true);
-	acknowledge('"ok"');
+	acknowledge('ok');
 	await flush();
 	expect(popup.dismissed()).toBe(1);
 });
@@ -333,13 +333,13 @@ test('panel saves control real delivery without Millennium subscription pushes',
     emitSettings = false;
     try {
         for (const os of [true, false]) for (const steam of [true, false]) {
-            expect((await settingsHost.write({ notifyOutsideGame: os, showSteamOutsideGame: steam })).ok).toBe(true);
+            await writeSettings({ notifyOutsideGame: os, showSteamOutsideGame: steam });
             notifications.length = 0;
             const popup = toast(); await flush();
             expect(notifications).toHaveLength(os ? 1 : 0);
             expect(popup.dismissed()).toBe(steam ? 0 : 1);
         }
-        await settingsHost.write({ integrationEnabled: false });
+        await writeSettings({ integrationEnabled: false });
         notifications.length = 0;
         const popup = toast(); await flush();
         expect(notifications).toHaveLength(0); expect(popup.dismissed()).toBe(0);

@@ -295,7 +295,7 @@ end
 ---
 --- Until macOS lands this logs and returns false there, so an install on
 --- that platform fails in the log rather than in silence.
-local function spawn_helper(title, body, raw_image, route, ingame, suppress_popup)
+local function spawn_helper(title, body, raw_image, url, suppress_popup)
     if IS_MACOS then
         log_line("error", "unsupported platform: macos"
             .. " delivery is not implemented, notification dropped")
@@ -316,7 +316,7 @@ local function spawn_helper(title, body, raw_image, route, ingame, suppress_popu
         -- on "ok").
         local written = handle:write(json.encode({
             title = title, body = body, image = raw_image,
-            route = route, ingame = ingame, suppressPopup = suppress_popup,
+            url = url, suppressPopup = suppress_popup,
         }))
         local closed = handle:close()
         if not written or not closed then
@@ -334,18 +334,17 @@ local function spawn_helper(title, body, raw_image, route, ingame, suppress_popu
         "sh",
         shell_quote(HELPER),
         shell_quote(title), shell_quote(body), shell_quote(raw_image),
-        shell_quote(route), shell_quote(ingame),
+        shell_quote(url),
         ">/dev/null 2>&1 &",
     }, " ")
     os.execute(command)
     return true
 end
 
---- Positional over the ffi bridge: title, body, image, route, ingame,
---- suppressPopup. The first five slots stay identical to tools/notify-action.
---- (The old callable
---- transport could not order multiple arguments, so everything once arrived
---- as one JSON string.)
+--- Positional over the ffi bridge (frontend/backend.ts notify): title, body,
+--- image, url, suppressPopup. The first four slots stay identical to
+--- tools/notify-action. url is the canonical click URL or empty; both helpers
+--- validate it and pass it through unchanged.
 ---
 --- Called from the frontend via ffi('Notify').
 --- Backgrounded: a notification daemon that is slow, restarting, or absent must
@@ -354,27 +353,25 @@ end
 ---@param title any
 ---@param body any
 ---@param image any
----@param route any
----@param ingame any
+---@param url any
 ---@param suppressPopup any
 ---@return string
-function Notify(title, body, image, route, ingame, suppressPopup)
+function Notify(title, body, image, url, suppressPopup)
     title = (title ~= nil and title ~= "") and tostring(title) or APP_NAME
     body = body ~= nil and tostring(body) or ""
     local raw_image = image ~= nil and tostring(image) or ""
-    route = route ~= nil and tostring(route) or ""
-    ingame = ingame ~= nil and tostring(ingame) or ""
+    url = url ~= nil and tostring(url) or ""
     local suppress_popup = suppressPopup == "true"
 
     -- This end is a marshaller: quote and hand over. Everything the daemon
     -- needs done to the values (markup escaping, icon resolution, the click)
     -- happens in the helper, next to the notify-send that renders them. The
-    -- first five positional arguments are a contract shared with tools/notify-action
+    -- first four positional arguments are a contract shared with tools/notify-action
     -- and tools/test-backend. A missing helper or host tool was already
     -- reported loudly at load; "unavailable" keeps Steam's toast. "ok" means
     -- the helper was launched, not that a banner was displayed.
     if not IS_MACOS and not HELPER_READY then return "unavailable" end
-    if not spawn_helper(title, body, raw_image, route, ingame, suppress_popup) then
+    if not spawn_helper(title, body, raw_image, url, suppress_popup) then
         return "unsupported"
     end
     return "ok"
@@ -538,7 +535,7 @@ end
 
 --- The helper resolves game art under <steam>/appcache/librarycache, and
 --- only this end can ask Millennium where <steam> is. Handed over in a file
---- rather than on the command line, so the five-argument spawn string stays
+--- rather than on the command line, so the four-argument spawn string stays
 --- what it is on every platform (a Windows wrapper reads the same file).
 --- Rewritten at every load, removed when Millennium has no answer, so the
 --- helper never reads a stale one; the helper keeps its own guesses for a

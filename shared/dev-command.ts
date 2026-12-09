@@ -1,4 +1,10 @@
-import type { DevCommand } from '../tools/lib/devtools';
+/** One dev-door command, the shape frontend/devfire.ts executes and tools/fire builds. */
+export type DevCommand =
+    | { call: string; args: unknown[] }
+    | { server: { type: number; body: unknown } }
+    | { overlay: { call: 'info' } }
+    | { focus: { appid: number } }
+    | { replay: { call: 'inspect' | 'invoke'; name?: string } };
 // Named methods observed in docs/steam-routing.md. Never expose a general store method door.
 const TESTS = new Set(['TestFriendOnline', 'TestFriendIngame', 'TestFriendMessage', 'TestAchievement', 'TestDownloadComplete', 'TestSystemUpdate', 'TestFriendInviteRollup', 'TestCloudSyncConflict', 'TestCloudSyncFailure', 'TestWishlist', 'TestComment']);
 export function validateDevCommand(raw: unknown): DevCommand {

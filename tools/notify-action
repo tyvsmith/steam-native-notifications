@@ -7,21 +7,21 @@
 # plugin backend for the notification's lifetime and serialise every
 # notification behind the last one.
 #
-# Usage: notify-action <title> <body> [image] [click-route] [ingame-action]
+# Usage: notify-action <title> <body> [image] [click-url]
 #        notify-action --resolve-icon <url>              print the resolved icon path
-#        notify-action --notification-url <click-route>  print the durable activation URL
+#        notify-action --notification-url <click-url>    print the URL if it is valid
 #        notify-action --escape-markup <text>            print the escaped form
 #        notify-action --daemon-caps                     body-markup | plain
 #        notify-action --check                           ready | missing: <tools>
 #
 # <body> arrives raw; markup escaping happens here, immediately before the
-# notify-send that renders it. <ingame-action> is a token for types whose
-# desktop route is null but whose in-game click does something (see
-# frontend/routes.ts clientOverlayAction). The five positional arguments are a
-# contract shared with backend/main.lua (which builds the invocation) and
-# tools/test-backend (which asserts it). Everything else the backend knows
-# arrives through files in the runtime directory (steam-dir, below), never
-# as a sixth argument.
+# notify-send that renders it. <click-url> is the canonical
+# steam://steam-native-notifications/notification/<envelope> URL the frontend
+# built (frontend/click.ts), passed through unchanged; anything else leaves the
+# notification inert. The four positional arguments are a contract shared
+# with backend/main.lua (which builds the invocation) and tools/test-backend
+# (which asserts it). Everything else the backend knows arrives through files
+# in the runtime directory (steam-dir, below), never as a fifth argument.
 #
 # Linux only, today: notify-send and gdbus are FreeDesktop tools. The paths
 # below already know the Flatpak and macOS layouts; the delivery half for
@@ -120,14 +120,16 @@ ACTION="default"
 title=${1:-Steam}
 body=${2:-}
 image=${3:-}
-route=${4:-}
+url=${4:-}
 
+# The one URL shape a click may launch; frontend/click.ts is its only producer.
+URL_PREFIX="steam://steam-native-notifications/notification/"
 notification_url() {
-	payload=${1#click:}
+	payload=${1#"$URL_PREFIX"}
 	[ "$payload" != "$1" ] || return 1
 	case $payload in '' | *[!A-Za-z0-9_-]*) return 1 ;; esac
 	[ "${#payload}" -le 8192 ] || return 1
-	printf 'steam://steam-native-notifications/notification/%s\n' "$payload"
+	printf '%s\n' "$1"
 }
 
 # A daemon that advertises `body-markup` parses the body as markup, and a
@@ -285,7 +287,7 @@ if daemon_parses_markup; then
 	body=$(escape_markup "$body")
 fi
 activation_url=""
-if converted=$(notification_url "$route"); then
+if converted=$(notification_url "$url"); then
 	activation_url=$converted
 fi
 

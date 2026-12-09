@@ -3,7 +3,6 @@ import { readFile, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PLUGIN_ID, runtimeDir } from './snn';
 import { mepCall, type MepCallOptions } from './mep';
-import { BUILD_IDENTITY } from '../../shared/host';
 
 /** Correlated request-scoped watcher; no idle work. */
 export async function pushRequest(kind: 'status' | 'sample' | 'dev', command: unknown, timeoutMs: number,
@@ -55,13 +54,12 @@ export async function refreshMillenniumSettings(): Promise<{ refreshed: boolean;
     } catch { /* The config is already saved; do not imply the write failed. */ }
     return { refreshed: false, message: 'Settings saved; live reload unconfirmed. Reopen plugin settings or restart Steam.' };
 }
-export function millenniumReadiness(reply: any): { state: string; frontendBuild: any; hook: string; control: boolean; action: string | null; capabilities: { settingsWrite: boolean; sample: boolean; developerCommands: boolean } } {
-    // A .star carries no build id (shared/host.ts); tools/capture judges staleness by the .star's sha256.
-    const compatible = reply?.frontendBuild?.protocolVersion === BUILD_IDENTITY.protocolVersion;
-    const ready = compatible && reply?.hook === 'installed' && reply?.control === true;
-    return { state: ready ? 'ready' : reply ? 'degraded' : 'backend-running', frontendBuild: reply?.frontendBuild ?? null,
+/** Ready means the frontend answered with its popup hook attached and its control door open. */
+export function millenniumReadiness(reply: any): { state: string; hook: string; control: boolean; action: string | null; capabilities: { settingsWrite: boolean; sample: boolean; developerCommands: boolean } } {
+    const ready = reply?.hook === 'installed' && reply?.control === true;
+    return { state: ready ? 'ready' : reply ? 'degraded' : 'backend-running',
         hook: reply?.hook ?? 'unknown', control: reply?.control === true,
-        action: ready ? null : 'Frontend readiness unconfirmed or incompatible; load the matching plugin and inspect capture diagnostics',
+        action: ready ? null : 'Frontend readiness unconfirmed; restart Steam and inspect capture diagnostics',
         capabilities: { settingsWrite: true, sample: ready, developerCommands: ready } };
 }
 export async function millenniumCommand(command: unknown, sample: boolean): Promise<unknown> {

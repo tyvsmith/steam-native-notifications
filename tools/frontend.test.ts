@@ -39,7 +39,6 @@ const click: any = clickModule;
 	};
 	const encoded = click.encodeClickEnvelope(envelope);
 	is('click envelope round trips', JSON.stringify(click.decodeClickEnvelope(encoded)), JSON.stringify(envelope));
-	is('click-file payload round trips', JSON.stringify(click.decodeClickPayload(`click:${encoded}`)), JSON.stringify(envelope));
 	is('canonical notification URL round trips',
 		JSON.stringify(click.clickEnvelopeFromSteamUrl(`steam://steam-native-notifications/notification/${encoded}`)), JSON.stringify(envelope));
 	is('canonical single-slash URL round trips',

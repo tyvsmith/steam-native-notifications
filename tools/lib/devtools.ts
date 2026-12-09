@@ -1,6 +1,8 @@
 // tools/fire's argument grammar, kept apart from the file work so
 // tools/devtools.test.ts can pin its contract.
 import { parseJson } from './json';
+import type { DevCommand } from '../../shared/dev-command';
+export type { DevCommand } from '../../shared/dev-command';
 
 /** What a dev-door name may look like: a NotificationStore Test* method, a toast name, a replay call. */
 export function isToken(s: string): boolean {
@@ -20,14 +22,6 @@ export function isNonNegativeInteger(s: string): boolean {
 
 const QUEUED = '(needs the tools/fire toggle on in the plugin settings; picked up within ~3s)';
 
-/** One dev-door command, the shape frontend/devfire.ts reads back. */
-export type DevCommand =
-	| { call: string; args: unknown[] }
-	| { server: { type: number; body: unknown } }
-	| { overlay: { call: 'info' } }
-	| { focus: { appid: number } }
-	| { replay: { call: 'inspect' | 'invoke'; name?: string } };
-
 export type FirePlan =
 	| { kind: 'usage' }
 	| { kind: 'error'; message: string }
@@ -46,7 +40,7 @@ export type FirePlan =
  * default", and everywhere else it is the value it looks like -- an empty
  * method name, or an empty call argument, which is not a JSON literal.
  * Integer literals past the safe range are refused outright: the door's
- * reader (frontend/settings.ts parseCallableJson) is a plain JSON.parse
+ * reader (frontend/millennium-diagnostics.ts) is a plain JSON.parse
  * that would round them, so queueing one means printing digits that were
  * never sent. A steamid goes through as a string.
  */

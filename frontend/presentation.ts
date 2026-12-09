@@ -1,6 +1,4 @@
 import type { PresentationSettings, Platform } from '../shared/settings';
-export { PRESENTATION_DEFAULTS } from '../shared/settings';
-export type { PresentationSettings, Platform } from '../shared/settings';
 
 /** Presentation follows Steam's capture surface, which can lag after alt-tab. */
 export function presentationFor(settings: PresentationSettings, captureAppId: number | null, platform: Platform) {

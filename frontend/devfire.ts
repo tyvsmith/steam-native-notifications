@@ -1,17 +1,10 @@
-import { hostMethod } from './host';
+import { gameHostFocus } from './backend';
 import { sampleCommand, validateDevCommand, type DevEnvelope } from '../shared/dev-command';
 import { findModuleExport } from 'millennium';
 import { dlog, safeJson } from './log';
 import { settings } from './settings';
 import { inspectReplayStash, invokeReplayHandler } from './replay';
 import { currentClickSurface } from './overlay';
-
-function normalizeHostFocus(raw: string): 'game' | 'desktop' | 'unknown' {
-    try {
-        const value = raw.startsWith('"') ? JSON.parse(raw) : raw;
-        return value === 'game' || value === 'desktop' ? value : 'unknown';
-    } catch { return 'unknown'; }
-}
 
 const startedAt = Date.now();
 let generation = 0;
@@ -143,7 +136,7 @@ export async function executeDevCommand(envelope: DevEnvelope, sample = false): 
     assertLiveRequest(envelope, epoch, sample);
     const cmd = validateDevCommand(sample ? sampleCommand() : envelope.command);
     let value: unknown = null;
-    if ('focus' in cmd) { value = { appid: cmd.focus.appid, host: normalizeHostFocus(await hostMethod('GameHostFocus')(cmd.focus.appid)) }; }
+    if ('focus' in cmd) { value = { appid: cmd.focus.appid, host: await gameHostFocus(cmd.focus.appid) }; }
     else if ('overlay' in cmd) { value = await runOverlayProbe(cmd.overlay); }
     else if ('replay' in cmd) {
         if (cmd.replay.call === 'inspect') value = inspectReplayStash();
@@ -167,19 +160,24 @@ export async function executeDevCommand(envelope: DevEnvelope, sample = false): 
     }
     return { id: envelope.id, stage: 'executed', value: value ?? null, measurement: 'Execution completed; capture, delivery and banner visibility are unmeasured' };
 }
+/** True while a frontend session accepts pushed developer requests. */
+export function devControlActive(): boolean {
+    return active;
+}
+
+/** A pushed request's outcome, never a throw (millennium-diagnostics.ts reports it). */
+export async function runDevControl(envelope: DevEnvelope, sample = false): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
+    try { return { ok: true, value: await executeDevCommand(envelope, sample) }; }
+    catch (e: any) { return { ok: false, error: e?.message ?? String(e) }; }
+}
+
 export function startDevControl(): () => void {
     const epoch = ++generation;
     active = true;
-    const control = async (envelope: DevEnvelope, sample = false) => {
-        try { return { ok: true, value: await executeDevCommand(envelope, sample) }; }
-        catch (e: any) { return { ok: false, error: e.message }; }
-    };
-    (globalThis as any).__snnDevControl = control;
     return () => {
         if (generation === epoch) {
             active = false;
             generation++;
-            if ((globalThis as any).__snnDevControl === control) delete (globalThis as any).__snnDevControl;
         }
     };
 }

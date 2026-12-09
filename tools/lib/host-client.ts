@@ -1,6 +1,5 @@
 import { join } from 'node:path';
 import { probeMillennium, millenniumReadiness, millenniumCommand, refreshMillenniumSettings } from './millennium-control';
-import { parseCallableJson } from '../../shared/host';
 import { preferenceDefaults } from '../../shared/settings-policy';
 import { normalizeSettings, validateSettingsPatch, type Settings } from '../../shared/settings';
 import { validateDevCommand } from '../../shared/dev-command';
@@ -12,7 +11,7 @@ const repoRoot = join(import.meta.dir, '..', '..');
 async function millennium(method: string, params: Record<string, any> = {}): Promise<any> {
     const reply = await mepCall(method, params, { timeoutMs: 1000 });
     if (reply.error !== null && reply.error !== undefined) throw new Error(String(reply.error));
-    return parseCallableJson(reply.result, reply.result);
+    return reply.result;
 }
 type Capabilities = { settingsWrite: boolean; sample: boolean; developerCommands: boolean };
 export interface ConfigSnapshot { values: Settings; error: string | null }
@@ -24,9 +23,11 @@ export async function status() {
         const plugin = await millennium('plugin.status', { name: PLUGIN_ID });
         const running = plugin?.running === true || plugin?.backend?.running === true;
         const measured = running ? millenniumReadiness(await probeMillennium())
-            : { state: 'stopped', frontendBuild: null, hook: 'unknown', control: false, action: 'Enable the plugin and restart Steam', capabilities: { settingsWrite: true, sample: false, developerCommands: false } };
-        const sourceCommit = (await millennium('plugin.get', { name: PLUGIN_ID }).catch((): null => null))?.config?.sourceCommit || null;
-        return { present: true as boolean | null, status: plugin, sourceCommit, ...measured, error: undefined as string | undefined };
+            : { state: 'stopped', hook: 'unknown', control: false, action: 'Enable the plugin and restart Steam', capabilities: { settingsWrite: true, sample: false, developerCommands: false } };
+        // Millennium's manifest record names the installed build.
+        const config = (await millennium('plugin.get', { name: PLUGIN_ID }).catch((): null => null))?.config;
+        return { present: true as boolean | null, status: plugin, version: config?.version || null, sourceCommit: config?.sourceCommit || null,
+            ...measured, error: undefined as string | undefined };
     } catch (e: any) {
         const absent = e.code === 'ENOENT' || e.code === 'ECONNREFUSED';
         return { present: absent ? false : null, state: absent ? 'unavailable' : 'unknown', error: String(e.message), capabilities: undefined as Capabilities | undefined, action: undefined as string | null | undefined };

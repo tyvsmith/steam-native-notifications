@@ -1,5 +1,5 @@
 import { waitForChatFocusTarget } from './chatfocus';
-import { hostMethod } from './host';
+import { focusSteam } from './backend';
 import { deliveryMode, surfaceMatches, type ClickEnvelope, type FocusKind } from './click';
 import { dlog } from './log';
 import { canReplayHandler, invokeReplayHandler } from './replay';
@@ -17,7 +17,6 @@ import {
 } from './overlay';
 
 /** Canonical Steam URLs enter shared replay and durable dispatch here. */
-const focusSteam = hostMethod('FocusSteam');
 const OPENURL_PREFIX = 'steam://openurl/';
 let focusGeneration = 0;
 
@@ -54,7 +53,7 @@ async function ensureMainWindow(): Promise<boolean> {
 	try {
 		dlog('click-bridge: main window closed; opening it');
 		const sc: any = Reflect.get(globalThis, 'SteamClient');
-		await sc?.URL?.ExecuteSteamURL?.('steam://open/main');
+		await sc?.URL?.ExecuteSteamURL?.(DEFAULT_STEAM_ROUTE);
 	} catch (e) {
 		dlog(`click-bridge: open main failed: (enable verboseDiagnostics for details)`, () => `click-bridge: open main failed: ${(e as Error)?.message ?? e}`);
 	}

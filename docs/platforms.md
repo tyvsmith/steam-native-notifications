@@ -102,8 +102,8 @@ before unification; the current-path measurements below define the tested scope.
 
 The frontend runs inside Steam's CEF and reads the backend's `Platform()`
 answer for Windows-only presentation controls. The positional `Notify` RPC
-carries `title body image route ingame suppressPopup`. Windows receives a JSON
-payload with a boolean `suppressPopup`; the POSIX helper retains its five
+carries `title body image url suppressPopup`. Windows receives a JSON
+payload with a boolean `suppressPopup`; the POSIX helper takes the first four
 arguments and ignores Windows presentation preferences. Runtime files live
 in one directory per platform.
 
@@ -219,8 +219,9 @@ The pre-unification click-file path was regression-tested on native Linux,
 - TradeOffer through Steam's server-notification ingestion and catalog decode
 - synthetic post-restart `.click` envelope through the catalog fallback
 
-The current helper converts a validated `click:<base64url-envelope>` route to
-`steam://steam-native-notifications/notification/<base64url-envelope>`. A live
+The helper validates the
+`steam://steam-native-notifications/notification/<base64url-envelope>` URL the
+frontend built and passes it through unchanged. A live
 `notify-send` default action launches `steam` with that URL as one argv element;
 no Linux notification click writes `.click`. The notification daemon controls
 the popup lifetime, and the helper stays detached. The user reported Quickshell live-banner clicks

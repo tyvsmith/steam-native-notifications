@@ -49,7 +49,7 @@ try {
         throw 'FAIL helper has no route-aware focus mode'
     }
     Write-Output 'PASS helper has route-aware focus mode'
-    if ($helperSource -notmatch 'steam://steam-native-notifications/notification/\$\(\$Matches\[1\]\)') {
+    if ($helperSource -notmatch 'launch=`"\$Url`"') {
         throw 'FAIL helper does not persist the durable click envelope in the activation URI'
     }
     Write-Output 'PASS helper persists the durable click envelope in the activation URI'
@@ -60,19 +60,20 @@ try {
     $attributeSource = [regex]::Match($helperSource,
         "(?s)\`$ToastAttrs = ''\r?\nif .*?\r?\n}\r?\n(?=\`$ImageXml)")
     if (-not $attributeSource.Success) { throw 'FAIL activation XML block not found' }
-    $attributes = [scriptblock]::Create('param([string]$Route)' + "`n" +
+    $attributes = [scriptblock]::Create('param([string]$Url)' + "`n" +
         $attributeSource.Value + "`n" + '$ToastAttrs')
     foreach ($length in @(1, 8192)) {
         $encoded = 'a' * $length
-        $actual = & $attributes "click:$encoded"
+        $actual = & $attributes "steam://steam-native-notifications/notification/$encoded"
         $expected = " activationType=`"protocol`" launch=`"steam://steam-native-notifications/notification/$encoded`""
         if ($actual -cne $expected) { throw "FAIL activation XML at payload length $length" }
     }
-    foreach ($route in @('', 'click:', 'click:a/b', 'CLICK:abc', "click:abc`n",
-        'steam://nav/games', ('click:' + ('a' * 8193)))) {
-        if ((& $attributes $route) -ne '') { throw 'FAIL invalid route creates activation XML' }
+    $prefix = 'steam://steam-native-notifications/notification/'
+    foreach ($url in @('', $prefix, "${prefix}a/b", 'STEAM://steam-native-notifications/notification/abc',
+        "${prefix}abc`n", 'click:abc', 'steam://nav/games', ($prefix + ('a' * 8193)))) {
+        if ((& $attributes $url) -ne '') { throw 'FAIL invalid URL creates activation XML' }
     }
-    Write-Output 'PASS activation XML bounds payloads and leaves invalid routes inert'
+    Write-Output 'PASS activation XML bounds payloads and leaves invalid URLs inert'
     if ($Offline) {
         Write-Output 'SKIP live delivery: offline checks do not require Steam or a desktop session'
         return
@@ -87,8 +88,7 @@ try {
         title = 'Steam Native Notifications lifetime test'
         body = 'This notification may be ignored.'
         image = ''
-        route = 'click:eyJ2IjoxLCJ0b2tlbiI6IjAwMTEyMjMzNDQ1NTY2Nzc4ODk5YWFiYmNjZGRlZWZmIiwiY2FwdHVyZUFwcElkIjowLCJmYWxsYmFjayI6bnVsbCwiZm9jdXMiOiJtYWluIn0'
-        ingame = ''
+        url = 'steam://steam-native-notifications/notification/eyJ2IjoxLCJ0b2tlbiI6IjAwMTEyMjMzNDQ1NTY2Nzc4ODk5YWFiYmNjZGRlZWZmIiwiY2FwdHVyZUFwcElkIjowLCJmYWxsYmFjayI6bnVsbCwiZm9jdXMiOiJtYWluIn0'
     } | ConvertTo-Json -Compress |
         Set-Content -LiteralPath (Join-Path $testRoot "$id.notify") -Encoding utf8
 
@@ -110,8 +110,7 @@ try {
         title = 'Steam Native Notifications lifetime test'
         body = 'This notification may be ignored.'
         image = ''
-        route = ''
-        ingame = ''
+        url = ''
     } | ConvertTo-Json -Compress |
         Set-Content -LiteralPath (Join-Path $testRoot "$id.notify") -Encoding utf8
 

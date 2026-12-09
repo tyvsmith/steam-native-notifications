@@ -143,11 +143,11 @@ reads the producers and fails on a prefix none of them writes, so a renamed
 prefix breaks the suite rather than silently blinding the triage tool.
 
 **Frontend-backend RPC is Millennium's `ffi` bridge, positional.**
-`ffi('Notify')(title, body, image, route, ingame, suppressPopup)` lands on the Lua parameters
-in order (the old `callable` transport could not order a multi-key object,
-which is why everything once travelled as one JSON string). A Lua string
-return has arrived both raw and JSON-quoted across transports: unwrap only
-what provably starts with a quote (clickbridge.ts).
+`frontend/backend.ts` is the only caller: one typed function per Lua method,
+each a direct `ffi(...)` call (Starlight injects the plugin identity only into
+direct calls). `notify(title, body, image, url, suppressPopup)` lands on the
+Lua parameters in order. Millennium 3.5+ returns a Lua string as the plain
+string; backend.ts decodes each answer once.
 
 **Settings live per-key in Millennium's config store.** The panel uses
 `usePluginConfig`; the `settings()` snapshot loads via `pluginConfig.getAll`
@@ -234,6 +234,7 @@ frontend/fiber.ts         the __reactFiber discovery both walkers share
 frontend/log.ts           dlog/safeJson
 frontend/logvocab.ts      the log-prefix vocabulary tools/capture greps
 frontend/clickbridge.ts   replay on matching surface; live-focus fallback otherwise
+frontend/backend.ts       the typed ffi bridge to backend/main.lua
 frontend/devfire.ts       tools/fire door, gated by a setting
 frontend/SettingsPanel.tsx settings panel; settings.ts, per-key config store
 backend/main.lua          marshaller + per-OS spawn seam (Millennium Lua host)
