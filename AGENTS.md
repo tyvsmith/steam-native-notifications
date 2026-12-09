@@ -91,7 +91,7 @@ installing. Enable under Millennium > Plugins.
 
 Plugin log: `~/.cache/steam-native-notifications/plugin.log` (Windows:
 `%LOCALAPPDATA%\steam-native-notifications\plugin.log`), truncated at each
-backend load (Millennium buffers a packed plugin's logger output away from
+backend load and rotated to `plugin.log.1` at 5 MiB (Millennium buffers a packed plugin's logger output away from
 Steam's console log, so the backend mirrors it there). Millennium's own
 loader lines are still in `~/.steam/steam/logs/console-linux.txt`, filtered
 by `me.tysmith.steam-native-notifications`. Click triage reads the same log:

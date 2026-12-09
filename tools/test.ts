@@ -10,7 +10,7 @@ const shared = [
     [bun, 'test', 'shared/diagnostics.test.ts', 'shared/contracts.test.ts', 'shared/settings-policy.test.ts',
         'shared/settings-actions.test.ts', 'shared/command-result.test.ts'],
     // These suites install module mocks; retain their separate processes.
-    ...['settings-panel', 'presentation', 'platform', 'host-client'].map(name => [bun, 'test', `tools/${name}.test.ts`]),
+    ...['settings-panel', 'presentation', 'platform', 'host-client', 'settings-startup'].map(name => [bun, 'test', `tools/${name}.test.ts`]),
 ];
 const linux = [
     ['lua5.4', 'tools/test-backend'],

@@ -12,6 +12,7 @@
 #        notify-action --notification-url <click-route>  print the durable activation URL
 #        notify-action --escape-markup <text>            print the escaped form
 #        notify-action --daemon-caps                     body-markup | plain
+#        notify-action --check                           ready | missing: <tools>
 #
 # <body> arrives raw; markup escaping happens here, immediately before the
 # notify-send that renders it. <ingame-action> is a token for types whose
@@ -248,6 +249,18 @@ fi
 
 if [ "${1:-}" = "--daemon-caps" ]; then
 	daemon_parses_markup && echo body-markup || echo plain
+	exit 0
+fi
+
+# Readiness, asked once by the backend at load. It runs after the
+# pressure-vessel relay above, so it answers for the host that would deliver,
+# not for the container Millennium's backend runs in.
+if [ "${1:-}" = "--check" ]; then
+	missing=""
+	for tool in notify-send gdbus curl; do
+		command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+	done
+	if [ -z "$missing" ]; then echo ready; else echo "missing:$missing"; fi
 	exit 0
 fi
 

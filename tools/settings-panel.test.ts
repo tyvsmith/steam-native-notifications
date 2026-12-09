@@ -2,13 +2,13 @@ import { expect, test } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 import { resolve } from 'node:path';
 import { DEFAULTS } from '../shared/settings';
-async function panelFixture() {
+async function panelFixture(platform = 'linux') {
     const sources: Record<string, string> = {
         react: 'export const Fragment="fragment"; export const createElement = (type,props,...children) => ({type,props:{...props,children:children.length === 1 ? children[0] : children}}); export const useState = globalThis.hooks.useState; export const useRef = globalThis.hooks.useRef; export const useEffect = globalThis.hooks.useEffect;',
         'react/jsx-dev-runtime': 'export const jsxDEV = (type,props) => ({type,props}); export const Fragment="fragment";',
         'react/jsx-runtime': 'export const jsx = (type,props) => ({type,props}); export const jsxs=jsx; export const Fragment="fragment";',
         millennium: 'export const DialogBodyText="text", DialogControlsSection="section", DialogControlsSectionHeader="header", DialogButton="button", ToggleField="toggle", DropdownItem="dropdown", ConfirmModal="confirm", showModal=globalThis.showModal; export const pluginConfig=globalThis.config; export const subscribePluginConfig=globalThis.subscribe;',
-        './platform': 'export const loadPlatform = async () => "linux";',
+        './platform': `export const loadPlatform = async () => ${JSON.stringify(platform)};`,
         './devfire': 'export const executeDevCommand = globalThis.sample;',
     };
     const built = await Bun.build({ entrypoints: [resolve('frontend/SettingsPanel.tsx')], target: 'browser', format: 'cjs', plugins: [{ name: 'panel-fixture', setup(build) {
@@ -130,4 +130,15 @@ test('delivery dropdowns preserve all four routing combinations in both contexts
             }
         }
     } finally { f.close(); }
+});
+
+test('a platform probe that timed out leaves the panel usable without platform-specific rows', async () => {
+    const f = await panelFixture('unknown');
+    await f.flush();
+    const toggles = f.render().filter(n => n.type === 'toggle');
+    expect(toggles.length).toBeGreaterThan(0);
+    expect(toggles.every(n => n.props.disabled === false)).toBe(true);
+    expect(toggles.some(n => String(n.props.className).includes('notificationCenterOnly'))).toBe(false);
+    expect(f.render().filter(n => n.type === 'dropdown').some(n => n.props.disabled)).toBe(false);
+    f.close();
 });

@@ -29,6 +29,7 @@ const STARTUP = [
 	...HOOK,
 	'helper: ', // the installed path
 	'helper install FAILED',
+	'helper unavailable: ', // the host lacks a delivery tool
 	'helper -Setup could not run',
 	'CreateProcessW failed for the Windows helper',
 	'notifications will not be delivered', // the macOS verdict
@@ -240,10 +241,11 @@ export function steamConsoleLogPathFor(platform: NodeJS.Platform, steam: string 
 }
 
 /** Every non-empty line of plugin.log; an empty array when there is none. */
+/** The session's log, oldest first: the rotated plugin.log.1 backup, then plugin.log. */
 export function readPluginLog(): string[] {
 	const path = pluginLogPath();
-	if (!existsSync(path)) return [];
-	return readFileSync(path, 'utf8').split(/\r?\n/).filter((l) => l !== '');
+	return [`${path}.1`, path].filter((file) => existsSync(file))
+		.flatMap((file) => readFileSync(file, 'utf8').split(/\r?\n/)).filter((l) => l !== '');
 }
 
 /**

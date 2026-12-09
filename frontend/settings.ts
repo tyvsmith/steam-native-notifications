@@ -48,13 +48,31 @@ function absorb(key: string, value: unknown): void {
 }
 
 let subscribed = false;
+let loading: Promise<Settings> | null = null;
+let loaded = false;
+
+/** True once the first load settled; until then settings() holds the defaults. */
+export function settingsLoaded(): boolean {
+	return loaded;
+}
+
+/** The first load's result. A toast captured during startup waits for it. */
+export function settingsReady(): Promise<Settings> {
+	return loading ?? loadSettings();
+}
 
 /**
  * pluginConfig talks to Millennium's own config store, not this plugin's
  * backend, so the backend race the old document load retried around cannot
  * happen; the short retry covers only the first frames of a cold start.
  */
-export async function loadSettings(): Promise<Settings> {
+export function loadSettings(): Promise<Settings> {
+	const attempt = readSettings().finally(() => { loaded = true; });
+	loading ??= attempt;
+	return attempt;
+}
+
+async function readSettings(): Promise<Settings> {
 	if (!subscribed) {
 		subscribed = true;
 		settingsHost.subscribe((key, value) => absorb(key, value));
