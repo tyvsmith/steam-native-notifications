@@ -22,19 +22,25 @@ local function read(path)
     return data
 end
 
+-- Steam runs this backend inside its runtime container, where the host's
+-- gamescope binary is absent and /proc/N/exe never resolves; the process name
+-- then identifies the wrapper. Reapers share the prefix but are not wrappers.
+local function is_wrapper(fs, path)
+    local exe = fs.canonical(path .. '/exe')
+    if exe then return exe:match('/gamescope$') or exe:match('/gamescope%-wl$') end
+    local comm = read(path .. '/comm')
+    return comm == 'gamescope\n' or comm == 'gamescope-wl\n'
+end
+
 function M.owners(fs)
     local owners = {}
     for _, entry in ipairs(fs.list('/proc')) do
         if entry.name:match('^%d+$') then
             local path = '/proc/' .. entry.name
-            local exe = fs.canonical(path .. '/exe')
-            if exe and (exe:match('/gamescope$') or exe:match('/gamescope%-wl$')) then
+            if is_wrapper(fs, path) then
                 local env = read(path .. '/environ')
                 local id = env and ('\0' .. env):match('%zSteamAppId=(%d+)%z')
                 owners[#owners + 1] = tonumber(id) or false
-            elseif not exe then
-                local comm = read(path .. '/comm')
-                if comm and comm:match('^gamescope') then owners[#owners + 1] = false end
             end
         end
     end

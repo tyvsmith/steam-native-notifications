@@ -57,5 +57,14 @@ fs.list = function() return {{name = '2'}} end
 assert(focus.owners(fs)[1] == 570, 'single gamescope-wl owner must be recognized')
 fs.canonical = function() return '/usr/bin/gamescopereaper' end
 assert(#focus.owners(fs) == 0, 'unrelated gamescope prefixes must not count as owners')
+-- Inside Steam's runtime container no /proc/N/exe resolves; the reapers that
+-- share the wrapper's environment must not make the owner ambiguous.
+fs.list = function() return {{name = '2'}, {name = '3'}, {name = '4'}} end
+fs.canonical = function() return nil end
+files['/proc/2/environ'] = 'SteamAppId=553850\0'
+files['/proc/3/comm'], files['/proc/3/environ'] = 'gamescopereaper\n', 'SteamAppId=553850\0'
+files['/proc/4/comm'], files['/proc/4/environ'] = 'gamescopereaper\n', 'SteamAppId=553850\0'
+owners = focus.owners(fs)
+assert(#owners == 1 and owners[1] == 553850, 'container view must find the one wrapper')
 io.open = open
 print('PASS native focus selection and missing display')
