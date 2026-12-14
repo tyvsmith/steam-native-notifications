@@ -336,6 +336,19 @@ test('several running games use the positively focused overlay', async () => {
 	expect(events).toEqual(['overlay:570:https://steamcommunity.com/example']);
 });
 
+// Big Picture queues the store's web page privately; Steam's own toasts use the navigator.
+test('Big Picture opens in-game web pages, settings and media the way Steam does', async () => {
+	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
+	focusChanged(570);
+	(globalThis as any).SteamUIStore.MainInstanceUIMode = 4;
+	// Its Media.Grid reads e.state without a guard.
+	navigator = { type: 'gamepad', SteamWeb(url: string) { events.push(`nav:${url}`); }, Media: { Grid(e: any) { events.push(`media:${typeof e.state}`); } } };
+	await dispatchClick(envelope('steam://openurl/https://steamcommunity.com/example'));
+	await dispatchClick(envelope('steam://settings/controller'));
+	await dispatchClick(envelope('action:media'));
+	expect(events).toEqual(['nav:https://steamcommunity.com/example', 'overlay:570:settings:System', 'media:undefined']);
+});
+
 test("Steam's hardware update fallback opens Controller settings in the overlay", async () => {
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	focusChanged(570);
