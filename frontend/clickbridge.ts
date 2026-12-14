@@ -59,29 +59,47 @@ function pollUntil(ready: () => boolean, deadline: number): Promise<boolean> {
 	});
 }
 
+const WINDOW_DEADLINE_MS = 6000;
+
 /**
- * Run a desktop call once the main window is up. A freshly created window is
- * POLLED for (its popup appearing in g_PopupManager) rather than trusted to a
- * fixed delay: on a slow start a blind timer fires against nothing and the
- * click is silently lost. A recreated window also builds a new navigator; the
- * old one still points at the closed window's router, so the call waits for
- * the replacement while the deadline allows.
+ * Ensure the main window exists. A freshly created window is POLLED for
+ * rather than trusted to a fixed delay: on a slow start a blind timer fires
+ * against nothing and the click is silently lost. Resolves whether the window
+ * was already there (`existing`), and false-y `ready` on timeout.
  */
+async function ensureDesktop(): Promise<{ ready: boolean; existing: boolean; deadline: number }> {
+	const deadline = Date.now() + WINDOW_DEADLINE_MS;
+	const existing = await ensureMainWindow();
+	if (existing) return { ready: true, existing, deadline };
+	const ready = await pollUntil(() => mainWindow() !== null, deadline);
+	if (!ready) dlog('click-bridge: main window did not appear; dispatch refused');
+	return { ready, existing, deadline };
+}
+
+/** Run `fn` once the main window exists; URL execution and replay need no navigator. */
 async function afterMainWindow(fn: () => boolean | Promise<boolean>): Promise<boolean> {
+	return (await ensureDesktop()).ready ? fn() : false;
+}
+
+/**
+ * Run a call on the main window's navigator once it is usable. A visible
+ * window can still lack one, and a recreated window builds a new one while
+ * the old navigator keeps pointing at the closed window's router, so after
+ * recreation only the replacement counts. A timeout refuses the click.
+ */
+async function onDesktopNavigator(call: Parameters<typeof runNavigatorCall>[1]): Promise<boolean> {
 	const stale = surfaceInstance(0)?.Navigator;
-	if (!(await ensureMainWindow())) {
-		const deadline = Date.now() + 6000;
-		if (!(await pollUntil(() => mainWindow() !== null, deadline))) {
-			dlog('click-bridge: main window did not appear; dispatch refused');
-			return false;
-		}
-		const rebuilt = () => {
-			const nav = surfaceInstance(0)?.Navigator;
-			return Boolean(nav) && nav !== stale;
-		};
-		if (!(await pollUntil(rebuilt, deadline))) dlog('click-bridge: main window navigator not rebuilt; using the current one');
+	const { ready, existing, deadline } = await ensureDesktop();
+	if (!ready) return false;
+	const usable = () => {
+		const nav = surfaceInstance(0)?.Navigator;
+		return Boolean(nav) && typeof nav === 'object' && (existing || nav !== stale);
+	};
+	if (!(await pollUntil(usable, deadline))) {
+		dlog(`click-bridge: main window navigator ${existing ? 'missing' : 'not rebuilt'}; dispatch refused`);
+		return false;
 	}
-	return fn();
+	return runNavigatorCall(0, call);
 }
 
 /** Steam's URL executor on the desktop, once the window exists. */
@@ -116,7 +134,7 @@ function dispatchCall(focusedAppId: number, call: NavCall): Promise<boolean> {
 		default:
 			return focusedAppId > 0
 				? runNavigatorCall(focusedAppId, call)
-				: afterMainWindow(() => runNavigatorCall(0, call));
+				: onDesktopNavigator(call);
 	}
 }
 

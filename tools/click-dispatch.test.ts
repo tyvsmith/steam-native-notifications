@@ -8,18 +8,22 @@ let navigator: any;
 let hostFocus: string | Promise<string> = 'unknown';
 let openChatDialog: (browserInfo: any, account: number) => unknown;
 // Steam's window store: appid 0, or a game without an overlay, is the main window.
+function surface(appid: number) {
+	return {
+		params: { browserInfo: { appid, m_unAppID: appid } },
+		Navigator: {
+			type: appid === 0 ? 'desktop' : 'desktopoverlay',
+			App(id: number) { events.push(`nav:${appid}:App:${id}`); },
+			SteamWeb(url: string) { events.push(`nav:${appid}:SteamWeb:${url}`); },
+			Settings(page: string) { events.push(`nav:${appid}:Settings:${page}`); },
+			...navigator,
+		},
+	};
+}
 function installSteamUI() {
-	Reflect.set(globalThis, 'SteamUIStore', { MainInstanceUIMode: 7, WindowStore: {
-		GetOverlayInstanceWithFallback: (appid: number) => ({
-			params: { browserInfo: { appid } },
-			Navigator: {
-				type: appid === 0 ? 'desktop' : 'desktopoverlay',
-				App(id: number) { events.push(`nav:${appid}:App:${id}`); },
-				SteamWeb(url: string) { events.push(`nav:${appid}:SteamWeb:${url}`); },
-				Settings(page: string) { events.push(`nav:${appid}:Settings:${page}`); },
-				...navigator,
-			},
-		}),
+	Reflect.set(globalThis, 'SteamUIStore', { WindowStore: {
+		get MainWindowInstance() { return surface(0); },
+		GetOverlayInstance: (appid: number) => surface(appid),
 	} });
 	Reflect.set(globalThis, 'g_FriendsUIApp', { FriendStore: { GetFriend: (account: number) => ({ OpenChatDialog: (info: any) => openChatDialog(info, account) }) } });
 }
@@ -40,7 +44,6 @@ mock.module('millennium', () => ({
 const { dispatchClick } = await import('../frontend/clickbridge');
 const { stashToastHandler, invokeReplayHandler } = await import('../frontend/replay');
 const { trackOverlayFocus } = await import('../frontend/overlay');
-const { decodeClickEnvelope, encodeClickEnvelope } = await import('../frontend/click');
 
 let focusChanged: (appid: unknown) => void;
 let sc: any;
@@ -351,8 +354,7 @@ test('several running games use the positively focused overlay', async () => {
 test('Big Picture opens in-game web pages, settings and media the way Steam does', async () => {
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	focusChanged(570);
-	(globalThis as any).SteamUIStore.MainInstanceUIMode = 4;
-	// Its Media.Grid reads e.state without a guard.
+		// Its Media.Grid reads e.state without a guard.
 	navigator = { type: 'gamepad', SteamWeb(url: string) { events.push(`nav:${url}`); }, Media: { Grid(e: any) { events.push(`media:${typeof e.state}`); } } };
 	await dispatchClick(envelope(web('https://steamcommunity.com/example')));
 	await dispatchClick(envelope({ call: 'Settings', args: ['Controller'] }));
@@ -367,25 +369,12 @@ test("Steam's hardware update fallback opens Controller settings in the overlay"
 	expect(events).toEqual(['nav:570:Settings:Controller']);
 });
 
-test('the general fallback opens Steam while a game is focused', async () => {
-	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
-	focusChanged(570);
-	await dispatchClick(envelope(steamUrl('steam://open/main')));
-	expect(events).toEqual(['url:steam://open/main', 'focus:main']);
-});
-
-test('the Millennium updates fallback opens on desktop while a game is focused', async () => {
+// Steam's URL executor serves the neutral and Millennium destinations on the desktop.
+test('Steam URL calls run on the desktop while a game is focused', async () => {
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	focusChanged(570);
 	await dispatchClick(envelope(steamUrl('steam://millennium/settings/updates')));
 	expect(events).toEqual(['url:steam://millennium/settings/updates', 'focus:main']);
-});
-
-test('an explicit Millennium activation opens on desktop while a game is focused', async () => {
-	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
-	focusChanged(570);
-	await dispatchClick(envelope(steamUrl('steam://millennium/sidebar')));
-	expect(events).toEqual(['url:steam://millennium/sidebar', 'focus:main']);
 });
 
 for (const discovery of ['throws', 'missing', 'malformed', 'empty', 'other-game']) {
@@ -423,25 +412,6 @@ test('a group-chat notification without its session callback remains inert', asy
 	expect(events).toEqual([]);
 });
 
-// Version-1 envelopes from before the navigator calls still sit in daemon history.
-function legacy(fallback: string): ClickEnvelope {
-	const encoded = encodeClickEnvelope({ v: 1, token: (++nextToken).toString(16).padStart(32, '0'), captureAppId: 0, fallback, focus: 'main' });
-	return decodeClickEnvelope(encoded)!;
-}
-
-test('a retained old group-chat fallback does not open a desktop window', async () => {
-	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
-	const activation = dispatchClick(legacy('action:chatroom:7:8'));
-	await flush();
-	expect(events).toEqual([]);
-	await activation;
-});
-
-test('a retained old library route runs the navigator call it stood for', async () => {
-	await dispatchClick(legacy('steam://nav/games/details/570'));
-	expect(events).toEqual(['nav:0:App:570', 'focus:main']);
-});
-
 test('desktop focus waits for delayed window creation and navigation', async () => {
 	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
 	const activation = dispatchClick(envelope(app(570)));
@@ -458,7 +428,7 @@ test('a recreated main window runs the call on its rebuilt navigator', async () 
 	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
 	// The closed window's navigator still points at its old router.
 	let current: any = { type: 'desktop', App(id: number) { events.push(`stale:App:${id}`); } };
-	Reflect.set(globalThis, 'SteamUIStore', { WindowStore: { GetOverlayInstanceWithFallback: () => ({ Navigator: current }) } });
+	Reflect.set(globalThis, 'SteamUIStore', { WindowStore: { get MainWindowInstance() { return { Navigator: current }; } } });
 	const activation = dispatchClick(envelope(app(570)));
 	await flush();
 	mainWindow();
@@ -485,17 +455,29 @@ test('failed desktop action dispatch does not request focus', async () => {
 	expect(events).toEqual([]);
 });
 
-for (const route of [
-	MEDIA,
-	{ call: 'Media.Screenshot', args: ['123'] },
-	{ call: 'Media.Clip', args: ['456'] },
-	{ call: 'RequestPlaytimeDialog', args: ['manual'] },
-	chat('76561198000000000'),
-] as NavCall[]) {
+// Each call reaches its own navigator method with the argument Steam's handler passes.
+for (const [route, method, args] of [
+	[MEDIA, 'Media.Grid', [{}]],
+	[{ call: 'Media.Screenshot', args: ['123'] }, 'Media.Screenshot', [{ state: { id: '123' } }]],
+	[{ call: 'Media.Clip', args: ['456'] }, 'Media.Clip', [{ state: { id: '456' } }]],
+	[{ call: 'RequestPlaytimeDialog', args: ['manual'] }, 'RequestPlaytimeDialog', ['manual']],
+] as [NavCall, string, unknown[]][]) {
+	test(`${route.call} calls ${method} with Steam's arguments`, async () => {
+		const record = (name: string) => (...got: unknown[]) => { events.push(`${name}:${JSON.stringify(got)}`); };
+		navigator = {
+			Media: { Grid: record('Media.Grid'), Screenshot: record('Media.Screenshot'), Clip: record('Media.Clip') },
+			RequestPlaytimeDialog: record('RequestPlaytimeDialog'),
+		};
+		await dispatchClick(envelope(route));
+		expect(events).toEqual([`${method}:${JSON.stringify(args)}`, 'focus:main']);
+	});
+}
+
+for (const route of [MEDIA, chat('76561198000000000')]) {
 	function dispatchResult(fn: () => Promise<void>) {
-		navigator = { Media: { Grid: fn, Screenshot: fn, Clip: fn }, RequestPlaytimeDialog: fn };
+		navigator = { Media: { Grid: fn } };
 		openChatDialog = fn;
-		// A running but unfocused game exercises the explicit desktop chat door.
+		// A running but unfocused game exercises the explicit desktop chat call.
 		sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	}
 	test(`desktop focus waits for ${route.call} dispatch completion`, async () => {
@@ -514,6 +496,52 @@ for (const route of [
 		expect(events).toEqual([]);
 	});
 }
+
+// GetOverlayInstanceWithFallback answers the main window for a missing overlay.
+for (const overlay of ['missing', 'another game']) {
+	test(`an in-game click with its overlay ${overlay} is refused, chat included`, async () => {
+		sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
+		focusChanged(570);
+		const store = (globalThis as any).SteamUIStore.WindowStore;
+		store.GetOverlayInstance = () => (overlay === 'missing' ? undefined : surface(730));
+		await dispatchClick(envelope(web('https://steamcommunity.com/example')));
+		await dispatchClick(envelope(chat('76561198000000000')));
+		expect(events).toEqual([]);
+	});
+}
+
+test('a visible main window without a navigator waits for it', async () => {
+	let current: any;
+	Reflect.set(globalThis, 'SteamUIStore', { WindowStore: { get MainWindowInstance() { return { Navigator: current }; } } });
+	const activation = dispatchClick(envelope(app(570)));
+	await flush();
+	expect(events).toEqual([]);
+	current = { type: 'desktop', App(id: number) { events.push(`nav:0:App:${id}`); } };
+	await advance(250);
+	await activation;
+	expect(events).toEqual(['nav:0:App:570', 'focus:main']);
+});
+
+test('a recreated main window whose navigator is never rebuilt refuses the click', async () => {
+	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
+	const stale = { type: 'desktop', App(id: number) { events.push(`stale:App:${id}`); } };
+	Reflect.set(globalThis, 'SteamUIStore', { WindowStore: { get MainWindowInstance() { return { Navigator: stale }; } } });
+	const activation = dispatchClick(envelope(app(570)));
+	await flush();
+	mainWindow();
+	await advance(250);
+	await advance(6000);
+	await activation;
+	expect(events).toEqual(['url:steam://open/main']);
+});
+
+test('the Big Picture main window counts as open', async () => {
+	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map([['bpm', {
+		window: { name: 'SP BPM_uid0', SteamClient: { Window: { BringToFront() { events.push('raise'); } } } },
+	}]]) });
+	await dispatchClick(envelope(app(570)));
+	expect(events).toEqual(['raise', 'nav:0:App:570', 'focus:main']);
+});
 
 for (const failure of ['throws', 'rejects', 'missing']) {
 	test(`desktop URL dispatch that ${failure} does not request focus`, async () => {

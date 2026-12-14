@@ -94,10 +94,13 @@ plugin substitutes it that way.
 ## The navigator calls this plugin replays
 
 A durable click runs the call Steam's handler would make, on the navigator of
-the surface the click lands on:
-`window.SteamUIStore.WindowStore.GetOverlayInstanceWithFallback(appid, 0)`
-returns a game's overlay instance, or the main window's instance for appid 0,
-and `instance.Navigator` is the navigator Steam's toasts rendered with there.
+the surface the click lands on. For a game that is
+`window.SteamUIStore.WindowStore.GetOverlayInstance(appid, 0)`, whose
+`params.browserInfo.m_unAppID` must equal the appid; for the desktop it is
+`WindowStore.MainWindowInstance`. `GetOverlayInstanceWithFallback` is not used:
+it answers `n ?? this.MainWindowInstance`, which would move an in-game click
+onto the desktop when the overlay is gone. `instance.Navigator` is the
+navigator Steam's toasts rendered with there.
 The envelope names the call and its arguments; `frontend/click.ts` allowlists
 both. Each navigator kind implements the calls differently, and the plugin
 leaves that to Steam:
@@ -126,15 +129,24 @@ Picture: the Quick Access store is not reachable from here.
 Two destinations are not Steam toast calls at all and run through
 `SteamClient.URL.ExecuteSteamURL` on the desktop, whatever the surface:
 `steam://open/main` for a type absent from the catalog, and Millennium's
-registered routes.
+`steam://millennium/...` routes. Nothing else is executable.
+
+`SteamWeb` takes http(s) pages and only the steam:// destinations observed in
+Steam's handlers and server body links: `steam://open/main`,
+`steam://open/apprunningcontrols` (`fMi`) and `steam://store/<appid>`. A body
+link outside that set routes nothing.
 
 The activate-overlay store refuses requests unless `MainInstanceUIMode` is 7
 (desktop) or 4 (Big Picture). Steam's toast handlers call the navigator
 directly and never pass that gate, so the replayed calls do not apply it.
 
-When the main window was closed to the tray, the desktop path first runs
-`steam://open/main` and waits for the popup, then for the main instance's
-navigator to be rebuilt: the old one is bound to the closed window's router.
+The main window is the main instance's `BrowserWindow`, else the popup Steam
+names `SP Desktop` or, in Big Picture, `SP BPM`. When it was closed to the
+tray, the desktop path first runs `steam://open/main` and waits for the
+window. A desktop navigator call then waits for a usable navigator: after
+recreation only the rebuilt one, since the old one is bound to the closed
+window's router. A timeout refuses the click. URL execution and replay
+preparation wait for the window only.
 
 ### Version-1 fallbacks
 
@@ -149,6 +161,7 @@ decodes them into the call each route stood for:
 | `steam://nav/games/details/<appid>` | `App(<appid>)` |
 | `steam://settings/system`, `steam://settings/controller` | `Settings("System")`, `Settings("Controller")` |
 | `steam://open/main`, `steam://millennium/...` | `ExecuteSteamURL(<route>)` |
+| another raw steam:// body link (server General/MajorSale), e.g. `steam://store/570` | `SteamWeb(<link>)`, within the SteamWeb policy |
 | `action:media` | `Media.Grid` |
 | `action:screenshot:<id>`, `action:clip:<id>` | `Media.Screenshot(<id>)`, `Media.Clip(<id>)` |
 | `action:requestplaytime` | `RequestPlaytimeDialog("manual")` |

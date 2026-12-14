@@ -170,8 +170,9 @@ capture surface to its closure, so changing the envelope cannot authorize a
 different surface. Missing, malformed, or contradictory overlay discovery
 refuses dispatch. On a surface mismatch, missing stash entry, replay throw,
 or post-restart activation, it runs the durable call on the live surface:
-`SteamUIStore.WindowStore.GetOverlayInstanceWithFallback(appid, 0)` yields the
-game's overlay instance or, for appid 0, the main window's, and the call runs
+`SteamUIStore.WindowStore.GetOverlayInstance(appid, 0)` yields the game's
+overlay instance (a missing or foreign one refuses the click) and
+`MainWindowInstance` the desktop's, and the call runs
 on that instance's `Navigator` exactly as Steam's toast handler would. Where
 Steam's own in-game toast does nothing (the overlay navigator's `App` is an
 empty function), the replayed call does nothing too. Chat runs FriendsUI's
@@ -179,9 +180,9 @@ empty function), the replayed call does nothing too. Chat runs FriendsUI's
 `ExecuteSteamURL` always runs on the desktop. A toast with neither a proved
 handler nor a call is inert. Group chat has exact replay only: its
 room dispatcher requires a toast's session-only browser context, with no
-verified replacement after a restart. A desktop call awaits window creation,
-then the recreated window's rebuilt navigator, and Steam's dispatch result
-before requesting Windows focus; a failed dispatch
+verified replacement after a restart. A desktop navigator call awaits window
+creation, then a usable navigator (the rebuilt one after recreation; a timeout
+refuses), and Steam's dispatch result before requesting Windows focus; a failed dispatch
 or window timeout does not request focus. Clicks arrive through the URL handler;
 the legacy click-file input and its polling bridge have been removed.
 
@@ -271,6 +272,7 @@ appends there too when it refuses a platform:
 | `replay: candidate <name> #i ...` | per-candidate detail, logged only on anomaly and capped |
 | `click-bridge: replay token=<prefix>` | matching-surface exact replay ran |
 | `click-bridge: fallback <call>` | the durable call was attempted; later window or navigator failures can refuse it |
+| `click-bridge: durable call dropped for <name>: invalid <call>` | capture generated a call the envelope refuses; the click keeps exact replay only |
 | `click-bridge: no verified fallback token=<prefix>` | replay was unavailable and no safe call exists |
 | `navigator: <type>.<call> appid=N` / `navigator: chat appid=N` | the call ran on that surface's navigator (`desktop`, `desktopoverlay`, `gamepad`, `gamepadoverlay`) |
 | `navigator: <call> refused: <reason>` / `unavailable` / `failed` | the call could not run: window instance or method missing, Big Picture chat, or Steam threw |

@@ -35,7 +35,18 @@ export function findPopup(predicate: (win: any) => boolean): any {
 	return null;
 }
 
-/** Steam's main client window ("SP Desktop_..."), or null when closed to the tray. */
+/**
+ * Steam's main client window, or null when closed to the tray: the selected
+ * main instance's own BrowserWindow, else the popup Steam names "SP Desktop"
+ * (desktop) or "SP BPM" (Big Picture).
+ */
 export function mainWindow(): any {
-	return findPopup((win) => typeof win.name === 'string' && win.name.startsWith('SP Desktop'));
+	try {
+		const ui: any = Reflect.get(globalThis, 'SteamUIStore');
+		const win = ui?.WindowStore?.MainWindowInstance?.BrowserWindow;
+		if (win && !win.closed) return win;
+	} catch {
+		/* fall back to the popup names */
+	}
+	return findPopup((win) => typeof win.name === 'string' && /^SP (?:Desktop|BPM)/.test(win.name));
 }

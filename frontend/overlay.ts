@@ -73,11 +73,18 @@ function isGamepadNavigator(nav: any): boolean {
 	return nav?.type === 'gamepad' || nav?.type === 'gamepadoverlay';
 }
 
-/** A surface's window instance: a game's overlay, or the main window for appid 0. */
+/**
+ * A surface's window instance: the main window for appid 0, else that game's
+ * overlay. GetOverlayInstanceWithFallback answers the main window when the
+ * overlay is gone, which would move an in-game click onto the desktop, so a
+ * game asks for its overlay alone and must own it.
+ */
 export function surfaceInstance(appid: number): any {
 	try {
-		const ui: any = Reflect.get(globalThis, 'SteamUIStore');
-		return ui?.WindowStore?.GetOverlayInstanceWithFallback?.(appid, 0) ?? null;
+		const store: any = Reflect.get(globalThis, 'SteamUIStore')?.WindowStore;
+		if (appid === 0) return store?.MainWindowInstance ?? null;
+		const instance = store?.GetOverlayInstance?.(appid, 0);
+		return instance?.params?.browserInfo?.m_unAppID === appid ? instance : null;
 	} catch {
 		return null;
 	}
@@ -114,7 +121,7 @@ export async function runNavigatorCall(appid: number, call: NavigatorCall): Prom
 	try {
 		const instance = surfaceInstance(appid);
 		if (!instance) {
-			dlog(`navigator: ${call.call} refused: no window instance for appid=${appid}`);
+			dlog(`navigator: ${call.call} refused: no ${appid === 0 ? 'main window' : 'overlay'} instance for appid=${appid}`);
 			return false;
 		}
 		const nav = instance.Navigator;
@@ -146,7 +153,7 @@ export async function openChat(appid: number, steamid64: string): Promise<boolea
 		}
 		const instance = surfaceInstance(appid);
 		if (!instance) {
-			dlog(`navigator: chat refused: no window instance for appid=${appid}`);
+			dlog(`navigator: chat refused: no ${appid === 0 ? 'main window' : 'overlay'} instance for appid=${appid}`);
 			return false;
 		}
 		if (isGamepadNavigator(instance.Navigator)) {
