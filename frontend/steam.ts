@@ -15,7 +15,8 @@ export interface SteamPopup {
 export interface SteamPopupManager {
 	AddPopupCreatedCallback(cb: (popup: SteamPopup) => void): Registration;
 	AddPopupDestroyedCallback(cb: (popup: SteamPopup) => void): Registration;
-	m_mapPopups?: { values?(): Iterable<SteamPopup> };
+	/** Steam's own accessor: GetPopups(){return this.m_mapPopups.values()}. */
+	GetPopups?(): Iterable<SteamPopup>;
 }
 
 export function popupManager(): SteamPopupManager | undefined {
@@ -25,7 +26,7 @@ export function popupManager(): SteamPopupManager | undefined {
 /** The first open popup window the predicate accepts, or null. */
 export function findPopup(predicate: (win: any) => boolean): any {
 	try {
-		for (const popup of popupManager()?.m_mapPopups?.values?.() ?? []) {
+		for (const popup of popupManager()?.GetPopups?.() ?? []) {
 			const win = popup?.window ?? popup?.m_popup;
 			if (win && predicate(win)) return win;
 		}

@@ -39,7 +39,7 @@ urlstore.seedUrlTemplates({
 	PendingGift: 'https://store.steampowered.com/gifts/',
 	SteamIDAchievementsPage: 'https://steamcommunity.com/%mystuff%/stats/appid/%p1%/achievements/',
 });
-Reflect.set(globalThis, 'App', { m_CurrentUser: { strSteamID: '76561197960287930' } });
+Reflect.set(globalThis, 'App', { GetCurrentUser: () => ({ strSteamID: '76561197960287930' }) });
 
 // Synthesized payloads: for client types, per-field by name; for server types,
 // the body_data fields each rule reads (docs/steam-routing.md, server catalog).

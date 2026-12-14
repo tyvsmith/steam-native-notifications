@@ -326,7 +326,7 @@ ClipDownloaded is 24.
 | 30 ReportedContent | `SteamWeb(community + my/reportedcontent/<id>)` (`cki` → `ski`) | not routed: absent from the catalog, gets `ExecuteSteamURL("steam://open/main")` |
 
 `<me64>` is the current user's steamid64; `frontend/identity.ts`
-reads it from Steam's `App.m_CurrentUser.strSteamID` at each capture. Base URLs come from
+reads it from Steam's `App.GetCurrentUser().strSteamID` at each capture. Base URLs come from
 `SteamClient.URL.GetSteamURLList` at plugin startup — the same source Steam's
 own `TS.COMMUNITY_BASE_URL` / `STORE_BASE_URL` / `HELP_BASE_URL` are filled
 from.

@@ -7,9 +7,9 @@ export function chatFocusTarget(steamid: string | null): string | null {
   const account = BigInt(steamid) - 76561197960265728n;
   if (account <= 0n || account > 0xffffffffn) return null;
   const app = Reflect.get(globalThis, 'g_FriendsUIApp');
-  const chat = app?.m_ChatStore?.GetFriendChat?.(Number(account), false);
+  const chat = app?.ChatStore?.GetFriendChat?.(Number(account), false);
   if (!chat) return null;
-  const container = app?.m_UIStore?.GetAppContainerForChat?.(chat);
+  const container = app?.UIStore?.GetAppContainerForChat?.(chat);
   const win = container?.m_window;
   if (!win || container.BIsClosed() || win.closed || win.document?.visibilityState !== 'visible') return null;
   if (!findPopup(candidate => candidate === win)) return null;

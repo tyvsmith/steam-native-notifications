@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import type { ClickEnvelope, NavCall } from '../frontend/click';
 
+// Steam's popup manager: GetPopups(){return this.m_mapPopups.values()}.
+function popupManagerOf(m_mapPopups: Map<string, any>) {
+	return { m_mapPopups, GetPopups: () => m_mapPopups.values() };
+}
+
 // Keep replay, surface discovery, and dispatch real; replace only the host APIs.
 const events: string[] = [];
 const focusTargets: string[] = [];
@@ -65,9 +70,9 @@ let nextInterval = 0;
 let nextToken = 0;
 
 function mainWindow() {
-	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map([['main', {
+	Reflect.set(globalThis, 'g_PopupManager', popupManagerOf(new Map([['main', {
 		window: { name: 'SP Desktop_uid0', SteamClient: { Window: { BringToFront() {} } } },
-	}]]) });
+	}]])));
 }
 
 function envelope(call: NavCall | null = null, captureAppId = 0): ClickEnvelope {
@@ -126,7 +131,7 @@ beforeEach(() => {
 afterEach(() => { clock.mockRestore(); });
 
 test('desktop chat replay does not open the main window from tray', async () => {
-	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
+	Reflect.set(globalThis, 'g_PopupManager', popupManagerOf(new Map()));
 	const click = { ...envelope(), focus: 'chat' as const };
 	capture(click);
 	void dispatchClick(click);
@@ -136,7 +141,7 @@ test('desktop chat replay does not open the main window from tray', async () => 
 
 for (const running of [false, true]) {
 	test(`desktop chat fallback does not open main window (game running=${running})`, async () => {
-		Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
+		Reflect.set(globalThis, 'g_PopupManager', popupManagerOf(new Map()));
 		sc.Overlay.GetOverlayBrowserInfo = async () => running ? [{ appID: 570 }] : [];
 		const click = { ...envelope(chat('76561197982882208')), focus: 'chat' as const };
 		void dispatchClick(click);
@@ -309,7 +314,7 @@ test('desktop replay raises its window first while a game runs in the background
 test('desktop replay waits for a window closed to the tray', async () => {
 	const click = envelope();
 	capture(click);
-	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
+	Reflect.set(globalThis, 'g_PopupManager', popupManagerOf(new Map()));
 	const activation = dispatchClick(click);
 	await flush();
 	expect(events).toEqual(['url:steam://open/main']);
@@ -322,7 +327,7 @@ test('desktop replay waits for a window closed to the tray', async () => {
 test('desktop replay does not run when window creation times out', async () => {
 	const click = envelope();
 	capture(click);
-	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
+	Reflect.set(globalThis, 'g_PopupManager', popupManagerOf(new Map()));
 	const activation = dispatchClick(click);
 	await flush();
 	await advance(6250);
@@ -331,7 +336,7 @@ test('desktop replay does not run when window creation times out', async () => {
 });
 
 test('an absent replay without fallback does not open a window', async () => {
-	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
+	Reflect.set(globalThis, 'g_PopupManager', popupManagerOf(new Map()));
 	await dispatchClick(envelope());
 	expect(events).toEqual([]);
 });
@@ -447,7 +452,7 @@ test('a group-chat notification without its session callback remains inert', asy
 });
 
 test('desktop focus waits for delayed window creation and navigation', async () => {
-	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
+	Reflect.set(globalThis, 'g_PopupManager', popupManagerOf(new Map()));
 	const activation = dispatchClick(envelope(app(570)));
 	await flush();
 	await advance(4500);
@@ -459,7 +464,7 @@ test('desktop focus waits for delayed window creation and navigation', async () 
 });
 
 test('a recreated main window runs the call on its rebuilt navigator', async () => {
-	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
+	Reflect.set(globalThis, 'g_PopupManager', popupManagerOf(new Map()));
 	// The closed window's navigator still points at its old router.
 	let current: any = { type: 'desktop', App(id: number) { events.push(`stale:App:${id}`); } };
 	Reflect.set(globalThis, 'SteamUIStore', { WindowStore: { get MainWindowInstance() { return { Navigator: current }; } } });
@@ -475,7 +480,7 @@ test('a recreated main window runs the call on its rebuilt navigator', async () 
 });
 
 test('a window creation timeout neither navigates nor focuses', async () => {
-	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
+	Reflect.set(globalThis, 'g_PopupManager', popupManagerOf(new Map()));
 	const activation = dispatchClick(envelope(app(570)));
 	await flush();
 	await advance(6250);
@@ -557,7 +562,7 @@ test('a visible main window without a navigator waits for it', async () => {
 });
 
 test('a recreated main window whose navigator is never rebuilt refuses the click', async () => {
-	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
+	Reflect.set(globalThis, 'g_PopupManager', popupManagerOf(new Map()));
 	const stale = { type: 'desktop', App(id: number) { events.push(`stale:App:${id}`); } };
 	Reflect.set(globalThis, 'SteamUIStore', { WindowStore: { get MainWindowInstance() { return { Navigator: stale }; } } });
 	const activation = dispatchClick(envelope(app(570)));
@@ -570,7 +575,7 @@ test('a recreated main window whose navigator is never rebuilt refuses the click
 });
 
 test('a closed main instance window with no popup reopens the main window', async () => {
-	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
+	Reflect.set(globalThis, 'g_PopupManager', popupManagerOf(new Map()));
 	const ui = Reflect.get(globalThis, 'SteamUIStore');
 	Object.defineProperty(ui.WindowStore, 'MainWindowInstance', { get: () => ({ ...surface(0), BrowserWindow: { closed: true } }) });
 	void dispatchClick(envelope(app(570)));
@@ -579,9 +584,9 @@ test('a closed main instance window with no popup reopens the main window', asyn
 });
 
 test('the Big Picture main window counts as open', async () => {
-	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map([['bpm', {
+	Reflect.set(globalThis, 'g_PopupManager', popupManagerOf(new Map([['bpm', {
 		window: { name: 'SP BPM_uid0', SteamClient: { Window: { BringToFront() { events.push('raise'); } } } },
-	}]]) });
+	}]])));
 	await dispatchClick(envelope(app(570)));
 	expect(events).toEqual(['raise', 'nav:0:App:570', 'focus:main']);
 });
@@ -616,8 +621,8 @@ test('a refused URL dispatch does not request focus', async () => {
 
 function routedChatWindow() {
  const win = { closed: false, document: { title: 'chat window', visibilityState: 'visible' } };
- Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map([['chat', {m_popup:win}]]) });
- Reflect.set(globalThis, 'g_FriendsUIApp', {m_ChatStore:{GetFriendChat:()=>({})},m_UIStore:{GetAppContainerForChat:()=>({m_window:win,BIsClosed:()=>false})}});
+ Reflect.set(globalThis, 'g_PopupManager', popupManagerOf(new Map([['chat', {m_popup:win}]])));
+ Reflect.set(globalThis, 'g_FriendsUIApp', {ChatStore:{GetFriendChat:()=>({})},UIStore:{GetAppContainerForChat:()=>({m_window:win,BIsClosed:()=>false})}});
  return win;
 }
 test('desktop chat forwards its resolved target after replay', async () => {
@@ -635,8 +640,8 @@ test('unresolved chat target times out without raising another dialog', async ()
 test('a newer chat focus supersedes an older unresolved conversation', async () => {
  const chats = new Map<number, any>();
  const popups = new Map<string, any>();
- Reflect.set(globalThis, 'g_PopupManager', {m_mapPopups:popups});
- Reflect.set(globalThis, 'g_FriendsUIApp', {m_ChatStore:{GetFriendChat:(id:number)=>chats.get(id)},m_UIStore:{GetAppContainerForChat:(chat:any)=>chat.container}});
+ Reflect.set(globalThis, 'g_PopupManager', popupManagerOf(popups));
+ Reflect.set(globalThis, 'g_FriendsUIApp', {ChatStore:{GetFriendChat:(id:number)=>chats.get(id)},UIStore:{GetAppContainerForChat:(chat:any)=>chat.container}});
  function register(id:number, title:string) {
   const win={closed:false,document:{title,visibilityState:'visible'}};
   chats.set(id,{container:{m_window:win,BIsClosed:()=>false}}); popups.set(String(id),{m_popup:win});

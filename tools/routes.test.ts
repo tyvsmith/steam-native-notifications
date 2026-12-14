@@ -12,7 +12,7 @@ import * as identityModule from '../frontend/identity';
 import * as notificationModule from '../frontend/notification';
 
 /** Steam's client state, as identity.ts reads it. */
-function signIn(id: unknown) { Reflect.set(globalThis, 'App', { m_CurrentUser: { strSteamID: id } }); return identityModule.steamId(); }
+function signIn(id: unknown) { Reflect.set(globalThis, 'App', { GetCurrentUser: () => ({ strSteamID: id }) }); return identityModule.steamId(); }
 import * as schemaModule from '../frontend/generated/notifications';
 
 // Fixtures feed deliberately malformed shapes; the modules are untyped here.
