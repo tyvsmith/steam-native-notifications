@@ -57,10 +57,12 @@ door, gated on the `devFire` developer toggle.
 
 Steam draws every toast as its own CEF popup named
 `notificationtoasts_<N>_desktop` (no game focused) or
-`notificationtoasts_uid<appid>-...` (rendered in a game's overlay context).
+`notificationtoasts_uid<appid>-<N>_uid<pid>` (rendered in a game's overlay
+context; Steam's popup constructor appends the target overlay's `m_unPID`).
 The identity portion is opaque: Steam uses a counter and Millennium synthetic
 toasts currently use `undefined`. Only the `_desktop` marker or a bounded,
-positive overlay appid determines the captured surface.
+positive overlay appid determines the captured surface; the trailing PID
+names the game process whose overlay the toast rendered in.
 The window title is all the compositor sees; the text exists only in the
 popup's DOM, which is why the reader runs inside Steam's own JS context.
 `g_PopupManager` is not public API — it is what the shipping
@@ -167,11 +169,15 @@ also avoids treating Millennium's placeholder type 12 as Steam's unrelated
 whole Steam session and rejects malformed paths and envelopes. On a matching
 live surface the dispatcher tries exact replay first. The stash binds the
 capture surface to its closure, so changing the envelope cannot authorize a
-different surface. Missing, malformed, or contradictory overlay discovery
+different surface. An overlay capture also binds its game process: replay
+needs the toast name's PID to equal the focused overlay PID, so a relaunched
+game or a second overlay of the same app falls back instead of running a
+handler bound to another process. Missing, malformed, or contradictory overlay discovery
 refuses dispatch. On a surface mismatch, missing stash entry, replay throw,
 or post-restart activation, it runs the durable call on the live surface:
-`SteamUIStore.WindowStore.GetOverlayInstance(appid, 0)` yields the game's
-overlay instance (a missing or foreign one refuses the click) and
+`SteamUIStore.WindowStore.GetOverlayInstance(appid, pid)`, with the focused
+overlay PID, yields the game's overlay instance (a missing or foreign one, by
+`m_unAppID` or `m_unPID`, refuses the click) and
 `MainWindowInstance` the desktop's, and the call runs
 on that instance's `Navigator` exactly as Steam's toast handler would. Where
 Steam's own in-game toast does nothing (the overlay navigator's `App` is an

@@ -38,6 +38,8 @@ interface StashEntry {
 	token: string;
 	name: string;
 	captureAppId: number;
+	/** The overlay process the handler is bound to; null on the desktop or unproven. */
+	capturePid: number | null;
 	stashedAt: number;
 	/** The proven handler, or null for an ambiguous toast kept for inspect. */
 	fn: ((e: unknown) => unknown) | null;
@@ -113,7 +115,7 @@ function collectCandidates(rootFiber: any): Candidate[] {
  * walk saw.
  */
 export function stashToast(toast: Toast, tree: ToastTree | null, token: string): boolean {
-	const { name, captureAppId } = toast;
+	const { name, captureAppId, capturePid } = toast;
 	try {
 		if (captureAppId === null) return false;
 		if (!tree) {
@@ -146,6 +148,7 @@ export function stashToast(toast: Toast, tree: ToastTree | null, token: string):
 			token,
 			name,
 			captureAppId,
+			capturePid,
 			stashedAt: Date.now(),
 			fn: picked?.chosen.fn ?? null,
 			chosen: picked ? toMeta(picked.chosen) : null,
@@ -182,22 +185,36 @@ export function inspectReplayStash(): void {
 	}
 }
 
-function replayEligible(entry: StashEntry | undefined, focusedAppId: number): boolean {
-	return !!entry?.fn && !!entry.chosen && entry.captureAppId === focusedAppId;
+/**
+ * Why the stored capture cannot run on the current surface, or null when it
+ * can. An overlay handler is bound to one game process: after a relaunch, or
+ * beside a second overlay of the same app, the appid alone would match and the
+ * stale handler would silently do nothing, so the PID must be proven equal.
+ */
+function surfaceMismatch(entry: StashEntry, focusedAppId: number, focusedPid: number): string | null {
+	if (entry.captureAppId !== focusedAppId) return `capture=${entry.captureAppId} current=${focusedAppId}`;
+	if (focusedAppId === 0) return null;
+	if (entry.capturePid === null) return `capture pid unknown current pid=${focusedPid}`;
+	return entry.capturePid === focusedPid ? null : `capture pid=${entry.capturePid} current pid=${focusedPid}`;
+}
+
+function replayEligible(entry: StashEntry | undefined, focusedAppId: number, focusedPid: number): boolean {
+	return !!entry?.fn && !!entry.chosen && surfaceMismatch(entry, focusedAppId, focusedPid) === null;
 }
 
 /** Check before preparing a window; invocation rechecks after that async step. */
-export function canReplayHandler(token: string, focusedAppId: number): boolean {
-	return replayEligible(stash.get(token), focusedAppId);
+export function canReplayHandler(token: string, focusedAppId: number, focusedPid: number): boolean {
+	return replayEligible(stash.get(token), focusedAppId, focusedPid);
 }
 
 /**
  * Invoke a stashed handler with a stub event. No identifier targets the most
  * recent entry for the tools/fire probe. Every caller supplies a confirmed
- * current surface; the stored capture must match it. A throw is logged and
+ * current surface (appid and, in game, overlay PID); the stored capture must
+ * match it. A throw is logged and
  * swallowed. Returns whether a matching handler ran without throwing.
  */
-export function invokeReplayHandler(identifier: string | undefined, focusedAppId: number): boolean {
+export function invokeReplayHandler(identifier: string | undefined, focusedAppId: number, focusedPid: number): boolean {
 	let entry: StashEntry | undefined;
 	if (identifier) {
 		entry = stash.get(identifier);
@@ -215,9 +232,10 @@ export function invokeReplayHandler(identifier: string | undefined, focusedAppId
 	}
 	// The URL's appid is untrusted; only the capture stored with this closure
 	// may authorize replay on the current surface.
-	if (!replayEligible(entry, focusedAppId)) {
-		if (entry.captureAppId !== focusedAppId) {
-			dlog(`replay: invoke ${entry.name} -> surface mismatch capture=${entry.captureAppId} current=${focusedAppId}`);
+	if (!replayEligible(entry, focusedAppId, focusedPid)) {
+		const mismatch = surfaceMismatch(entry, focusedAppId, focusedPid);
+		if (mismatch !== null) {
+			dlog(`replay: invoke ${entry.name} -> surface mismatch ${mismatch}`);
 		} else {
 			dlog(`replay: invoke ${entry.name} -> entry has no handler`);
 		}

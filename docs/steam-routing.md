@@ -95,8 +95,11 @@ plugin substitutes it that way.
 
 A durable click runs the call Steam's handler would make, on the navigator of
 the surface the click lands on. For a game that is
-`window.SteamUIStore.WindowStore.GetOverlayInstance(appid, 0)`, whose
-`params.browserInfo.m_unAppID` must equal the appid; for the desktop it is
+`window.SteamUIStore.WindowStore.GetOverlayInstance(appid, pid)` with the
+focused overlay PID, as Steam's own focus test calls it
+(`GetOverlayInstance(GetFocusedOverlayAppID(), GetFocusedOverlayPID())`);
+PID 0 would match the newest overlay of the app. Its
+`params.browserInfo.m_unAppID` and `m_unPID` must equal both; for the desktop it is
 `WindowStore.MainWindowInstance`. `GetOverlayInstanceWithFallback` is not used:
 it answers `n ?? this.MainWindowInstance`, which would move an in-game click
 onto the desktop when the overlay is gone. `instance.Navigator` is the
@@ -217,7 +220,7 @@ by the click bridge, which raises or creates the window itself.
 
 Where a click lands depends on which surface the user occupies, and Steam
 decides that itself: each toast renders in the user's current surface —
-overlay-context popup names are `notificationtoasts_uid<appid>-...`, desktop
+overlay-context popup names are `notificationtoasts_uid<appid>-<N>_uid<pid>`, desktop
 ones `notificationtoasts_<N>_desktop` — and Steam's own click follows the same
 decision (observed 2026-08-29, Helldivers 2: overlay-context clicks stay in
 the overlay; a desktop-context click opens the client window even while a game
@@ -239,7 +242,8 @@ navigator (above).
   same-session, same-surface replay only.
 - **Live game focus**:
   `SteamClient.System.UI.RegisterForOverlayGameWindowFocusChanged` is the
-  client's own focus signal; the appid whose overlay exists comes from
+  client's own focus signal, passing the focused overlay's appid and PID
+  (`OnOverlayGameWindowFocusChanged(e,t)`); the appid whose overlay exists comes from
   `SteamClient.Overlay.GetOverlayBrowserInfo()`.
 
 ## Catalog: client-sourced types (`eSource=1`)

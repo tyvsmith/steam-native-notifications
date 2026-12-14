@@ -28,14 +28,14 @@ test('live settings gate real replay exception and callback diagnostics', async 
     const win: any = { document };
     const token = '1'.repeat(32);
     api.stashToastHandler(win, 'notificationtoasts_1_desktop', token);
-    await api.invokeReplayHandler(token, 0);
+    await api.invokeReplayHandler(token, 0, 0);
     expect(lines.join('\n')).toContain('THREW');
     expect(lines.join('\n')).not.toContain(secret);
     context.changed('verboseDiagnostics', true);
-    await api.invokeReplayHandler(token, 0);
+    await api.invokeReplayHandler(token, 0, 0);
     expect(lines.join('\n')).toContain(secret);
     lines.length = 0;
     context.changed('verboseDiagnostics', false);
-    await api.invokeReplayHandler(token, 0);
+    await api.invokeReplayHandler(token, 0, 0);
     expect(lines.join('\n')).not.toContain(secret);
 });

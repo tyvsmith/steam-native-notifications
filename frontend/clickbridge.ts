@@ -87,7 +87,7 @@ async function afterMainWindow(fn: () => boolean | Promise<boolean>): Promise<bo
  * the old navigator keeps pointing at the closed window's router, so after
  * recreation only the replacement counts. A timeout refuses the click.
  */
-async function onDesktopNavigator(call: Parameters<typeof runNavigatorCall>[1]): Promise<boolean> {
+async function onDesktopNavigator(call: Parameters<typeof runNavigatorCall>[2]): Promise<boolean> {
 	const stale = surfaceInstance(0)?.Navigator;
 	const { ready, existing, deadline } = await ensureDesktop();
 	if (!ready) return false;
@@ -99,7 +99,7 @@ async function onDesktopNavigator(call: Parameters<typeof runNavigatorCall>[1]):
 		dlog(`click-bridge: main window navigator ${existing ? 'missing' : 'not rebuilt'}; dispatch refused`);
 		return false;
 	}
-	return runNavigatorCall(0, call);
+	return runNavigatorCall(0, 0, call);
 }
 
 /** Steam's URL executor on the desktop, once the window exists. */
@@ -123,17 +123,17 @@ function desktopNavigate(route: string): Promise<boolean> {
  * toast handler makes on its surface navigator, so where Steam's in-game toast
  * does nothing (the overlay navigator's App is empty) this does nothing too.
  */
-function dispatchCall(focusedAppId: number, call: NavCall): Promise<boolean> {
+function dispatchCall(focusedAppId: number, focusedPid: number, call: NavCall): Promise<boolean> {
 	switch (call.call) {
 		case 'ShowFriendChatDialog':
 			// Chat owns its window and focus; preparing main opens an extra window.
-			return openChat(focusedAppId, call.args[0]);
+			return openChat(focusedAppId, focusedPid, call.args[0]);
 		case 'ExecuteSteamURL':
 			// The neutral and Millennium destinations live in the desktop client.
 			return desktopNavigate(call.args[0]);
 		default:
 			return focusedAppId > 0
-				? runNavigatorCall(focusedAppId, call)
+				? runNavigatorCall(focusedAppId, focusedPid, call)
 				: onDesktopNavigator(call);
 	}
 }
@@ -146,15 +146,15 @@ export async function dispatchClick(envelope: ClickEnvelope): Promise<void> {
 			dlog('click-bridge: current surface unknown; dispatch refused');
 			return;
 		}
-		const { runningAppId, focusedAppId } = surface;
-		dlog(`click-bridge: surface capture=${envelope.captureAppId} current=${focusedAppId} running=${runningAppId}`);
+		const { runningAppId, focusedAppId, focusedPid } = surface;
+		dlog(`click-bridge: surface capture=${envelope.captureAppId} current=${focusedAppId} running=${runningAppId}${focusedAppId > 0 ? ` pid=${focusedPid}` : ''}`);
 		// Choose the destination before raising Steam can change the focus signal.
 		if (
 			focusedAppId === 0 && envelope.captureAppId === 0 && envelope.focus !== 'chat' &&
-			canReplayHandler(envelope.token, focusedAppId) &&
+			canReplayHandler(envelope.token, focusedAppId, focusedPid) &&
 			!(await afterMainWindow(() => true))
 		) return;
-		const replayed = envelope.captureAppId === focusedAppId && invokeReplayHandler(envelope.token, focusedAppId);
+		const replayed = envelope.captureAppId === focusedAppId && invokeReplayHandler(envelope.token, focusedAppId, focusedPid);
 		const mode = deliveryMode(envelope, replayed);
 		if (mode === 'replay') {
 			dlog(`click-bridge: replay token=${envelope.token.slice(0, 8)}`);
@@ -167,7 +167,7 @@ export async function dispatchClick(envelope: ClickEnvelope): Promise<void> {
 			return;
 		}
 		dlog(`click-bridge: fallback ${call.call}`, () => `click-bridge: fallback ${safeJson(call)}`);
-		if ((await dispatchCall(focusedAppId, call)) && (focusedAppId === 0 || call.call === 'ExecuteSteamURL')) {
+		if ((await dispatchCall(focusedAppId, focusedPid, call)) && (focusedAppId === 0 || call.call === 'ExecuteSteamURL')) {
 			requestFocus(envelope.focus, call, generation);
 		}
 	} catch (e) {

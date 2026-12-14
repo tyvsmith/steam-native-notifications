@@ -144,7 +144,7 @@ export async function executeDevCommand(envelope: DevEnvelope, sample = false): 
             const surface = await currentClickSurface();
             assertLiveRequest(envelope, epoch, sample);
             if (!surface) throw new Error('Current capture surface unknown');
-            value = invokeReplayHandler(cmd.replay.name, surface.focusedAppId);
+            value = invokeReplayHandler(cmd.replay.name, surface.focusedAppId, surface.focusedPid);
             if (!value) throw new Error('Replay was refused or no matching handler exists');
         }
     } else if ('server' in cmd) {

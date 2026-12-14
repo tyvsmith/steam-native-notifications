@@ -3,7 +3,10 @@ import { firstFiber } from './fiber';
 /**
  * One Steam toast popup, identified once. Steam names each toast window
  * `notificationtoasts_<id>_desktop` (desktop surface) or
- * `notificationtoasts_uid<appid>-<id>` (a game's overlay surface). The id is
+ * `notificationtoasts_uid<appid>-<id>` (a game's overlay surface). An overlay
+ * toast targets that overlay's browser, and Steam's popup constructor then
+ * appends `_uid<pid>` (`m_strName+="_uid"+target_browser.m_unPID`), so the
+ * name also proves which game process the toast rendered in. The id is
  * deliberately opaque: Steam uses counters, Millennium "undefined". Only the
  * desktop suffix or a validated overlay appid decides the surface; any other
  * toast-prefixed name has an unknown surface and Steam keeps its toast.
@@ -14,24 +17,31 @@ export interface Toast {
 	id: string | null;
 	/** 0 for the desktop, the overlay appid in game, null when unknown. */
 	captureAppId: number | null;
+	/** The overlay's process ID from the name; null on the desktop or when absent. */
+	capturePid: number | null;
 }
 
 const PREFIX = 'notificationtoasts_';
 const DESKTOP = /^notificationtoasts_([^\u0000- ]+)_desktop$/;
-const OVERLAY = /^notificationtoasts_uid(\d+)-([^\u0000- ]+)$/;
+const OVERLAY = /^notificationtoasts_uid(\d+)-([^\u0000- ]+?)(?:_uid(\d+))?$/;
+
+function uint32(digits: string | undefined, min: number): number | null {
+	const value = Number(digits);
+	return digits !== undefined && Number.isInteger(value) && value >= min && value <= 0xffffffff ? value : null;
+}
 
 /** Null for a popup that is not a toast at all. */
 export function parseToastName(name: unknown): Toast | null {
 	if (typeof name !== 'string' || !name.startsWith(PREFIX)) return null;
-	const unknown: Toast = { name, id: null, captureAppId: null };
+	const unknown: Toast = { name, id: null, captureAppId: null, capturePid: null };
 	if (name.length > 512 || /[\u0000- ]/.test(name)) return unknown;
 	const desktop = DESKTOP.exec(name);
 	const overlay = OVERLAY.exec(name);
 	if (Boolean(desktop) === Boolean(overlay)) return unknown;
-	if (desktop) return { name, id: desktop[1], captureAppId: 0 };
-	const appid = Number(overlay![1]);
-	return Number.isInteger(appid) && appid > 0 && appid <= 0xffffffff
-		? { name, id: overlay![2], captureAppId: appid }
+	if (desktop) return { name, id: desktop[1], captureAppId: 0, capturePid: null };
+	const appid = uint32(overlay![1], 1);
+	return appid !== null
+		? { name, id: overlay![2], captureAppId: appid, capturePid: uint32(overlay![3], 1) }
 		: unknown;
 }
 

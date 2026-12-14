@@ -7,15 +7,19 @@ const focusTargets: string[] = [];
 let navigator: any;
 let hostFocus: string | Promise<string> = 'unknown';
 let openChatDialog: (browserInfo: any, account: number) => unknown;
+// A game's overlay process; Steam passes it with the appid on every focus change.
+const pidOf = (appid: number) => (appid === 0 ? 0 : 100000 + appid);
 // Steam's window store: appid 0, or a game without an overlay, is the main window.
-function surface(appid: number) {
+// An explicit pid labels the instance's events so tests can tell processes apart.
+function surface(appid: number, pid?: number) {
+	const label = pid === undefined ? `${appid}` : `${appid}/${pid}`;
 	return {
-		params: { browserInfo: { appid, m_unAppID: appid } },
+		params: { browserInfo: { appid, m_unAppID: appid, m_unPID: pid ?? pidOf(appid) } },
 		Navigator: {
 			type: appid === 0 ? 'desktop' : 'desktopoverlay',
-			App(id: number) { events.push(`nav:${appid}:App:${id}`); },
-			SteamWeb(url: string) { events.push(`nav:${appid}:SteamWeb:${url}`); },
-			Settings(page: string) { events.push(`nav:${appid}:Settings:${page}`); },
+			App(id: number) { events.push(`nav:${label}:App:${id}`); },
+			SteamWeb(url: string) { events.push(`nav:${label}:SteamWeb:${url}`); },
+			Settings(page: string) { events.push(`nav:${label}:Settings:${page}`); },
 			...navigator,
 		},
 	};
@@ -23,9 +27,12 @@ function surface(appid: number) {
 function installSteamUI() {
 	const store = {
 		get MainWindowInstance() { return surface(0); },
-		GetOverlayInstance: (appid: number): any => surface(appid),
+		// Steam's lookup: the newest overlay of the app, of that process unless pid is 0.
+		// Without explicit overlays every game has one, owned by pidOf(appid).
+		GetOverlayInstance: (appid: number, pid: number): any => [...(overlays ?? [surface(appid)])].reverse()
+			.find((n) => n.params.browserInfo.m_unAppID == appid && (pid == 0 || n.params.browserInfo.m_unPID == pid)),
 		// Steam's real fallback: a missing overlay answers the main window.
-		GetOverlayInstanceWithFallback: (appid: number) => store.GetOverlayInstance(appid) ?? surface(0),
+		GetOverlayInstanceWithFallback: (appid: number, pid: number) => store.GetOverlayInstance(appid, pid) ?? surface(0),
 	};
 	Reflect.set(globalThis, 'SteamUIStore', { WindowStore: store });
 	Reflect.set(globalThis, 'g_FriendsUIApp', { FriendStore: { GetFriend: (account: number) => ({ OpenChatDialog: (info: any) => openChatDialog(info, account) }) } });
@@ -48,7 +55,8 @@ const { dispatchClick } = await import('../frontend/clickbridge');
 const { stashToastHandler, invokeReplayHandler } = await import('../frontend/replay');
 const { trackOverlayFocus } = await import('../frontend/overlay');
 
-let focusChanged: (appid: unknown) => void;
+let focusChanged: (appid: unknown, pid?: unknown) => void;
+let overlays: ReturnType<typeof surface>[] | null;
 let sc: any;
 let intervals: Map<number, () => void>;
 let clock: ReturnType<typeof spyOn>;
@@ -100,7 +108,9 @@ beforeEach(() => {
 	});
 	sc = {
 		Overlay: { GetOverlayBrowserInfo: async (): Promise<unknown[]> => [] },
-		System: { UI: { RegisterForOverlayGameWindowFocusChanged(callback: typeof focusChanged) { focusChanged = callback; } } },
+		System: { UI: { RegisterForOverlayGameWindowFocusChanged(callback: typeof focusChanged) {
+			focusChanged = (appid, pid = typeof appid === 'number' ? pidOf(appid) : 0) => callback(appid, pid);
+		} } },
 		URL: { ExecuteSteamURL(route: string) { events.push(`url:${route}`); } },
 	};
 	Reflect.set(globalThis, 'SteamClient', sc);
@@ -108,6 +118,7 @@ beforeEach(() => {
 	focusChanged(0);
 	navigator = { Media: { Grid() { events.push('media'); } } };
 	openChatDialog = (info: any, account: number) => { events.push(`chat:${info.appid}:${account}`); };
+	overlays = null;
 	installSteamUI();
 	mainWindow();
 });
@@ -139,7 +150,7 @@ test('a backgrounded Gamescope host overrides stale Steam focus before replay', 
 	focusChanged(570);
 	hostFocus = 'desktop';
 	const click = envelope(chat('76561198018634384'), 570);
-	capture(click, 'notificationtoasts_uid570-10000');
+	capture(click, 'notificationtoasts_uid570-10000_uid100570');
 	await dispatchClick(click);
 	expect(events).toEqual(['chat:0:58368656', 'focus:main']);
 });
@@ -154,7 +165,7 @@ for (const outcome of ['game', 'desktop', 'unknown', 'reject']) {
 				finish = () => outcome === 'reject' ? reject(new Error('probe unavailable')) : resolve(outcome);
 			});
 			const click = envelope(chat('76561198018634384'), 570);
-			capture(click, 'notificationtoasts_uid570-10000');
+			capture(click, 'notificationtoasts_uid570-10000_uid100570');
 			const pending = dispatchClick(click);
 			await flush();
 			focusChanged(nextFocus);
@@ -181,7 +192,7 @@ test('a focused Gamescope host preserves overlay replay', async () => {
 	focusChanged(570);
 	hostFocus = 'game';
 	const click = envelope(null, 570);
-	capture(click, 'notificationtoasts_uid570-10000');
+	capture(click, 'notificationtoasts_uid570-10000_uid100570');
 	await dispatchClick(click);
 	expect(events).toEqual(['replay']);
 });
@@ -195,7 +206,7 @@ for (const name of [
 		const click = envelope();
 		expect(stashToastHandler(toastWindow(), name, click.token)).toBe(false);
 		await dispatchClick(click);
-		expect(invokeReplayHandler(click.token, 0)).toBe(false);
+		expect(invokeReplayHandler(click.token, 0, 0)).toBe(false);
 		expect(events).toEqual([]);
 	});
 }
@@ -255,11 +266,31 @@ test('a tampered envelope cannot move a desktop callback onto a game', async () 
 
 test('a matching game callback still replays', async () => {
 	const click = envelope(null, 570);
-	capture(click, 'notificationtoasts_uid570-10001');
+	capture(click, 'notificationtoasts_uid570-10001_uid100570');
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	focusChanged(570);
 	await dispatchClick(click);
 	expect(events).toEqual(['replay']);
+});
+
+// Steam keys overlays by process (GetOverlayInstance(appid, pid)): a relaunched
+// game's overlay is a new instance, and the old toast's handler targets the gone one.
+test('a handler from an earlier game process is refused; the fallback acts on the current overlay', async () => {
+	const click = envelope(web('https://steamcommunity.com/example'), 570);
+	capture(click, 'notificationtoasts_uid570-10001_uid1001');
+	overlays = [surface(570, 2002)];
+	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
+	focusChanged(570, 2002);
+	await dispatchClick(click);
+	expect(events).toEqual(['nav:570/2002:SteamWeb:https://steamcommunity.com/example']);
+});
+
+test('with two overlays of one game the call runs on the focused process', async () => {
+	overlays = [surface(570, 1001), surface(570, 2002)];
+	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }, { appID: 570 }];
+	focusChanged(570, 1001);
+	await dispatchClick(envelope(web('https://steamcommunity.com/example')));
+	expect(events).toEqual(['nav:570/1001:SteamWeb:https://steamcommunity.com/example']);
 });
 
 test('desktop replay raises its window first while a game runs in the background', async () => {
@@ -307,7 +338,7 @@ test('an absent replay without fallback does not open a window', async () => {
 
 test('an overlay capture clicked with its game backgrounded uses desktop chat', async () => {
 	const click = envelope(chat('76561198000000000'), 570);
-	capture(click, 'notificationtoasts_uid570-10001');
+	capture(click, 'notificationtoasts_uid570-10001_uid100570');
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	await dispatchClick(click);
 	expect(events).toEqual(['chat:0:39734272', 'focus:main']);
@@ -315,7 +346,7 @@ test('an overlay capture clicked with its game backgrounded uses desktop chat', 
 
 test('a tampered envelope cannot move a game callback onto desktop', async () => {
 	const click = envelope(app(570), 570);
-	capture(click, 'notificationtoasts_uid570-10001');
+	capture(click, 'notificationtoasts_uid570-10001_uid100570');
 	await dispatchClick({ ...click, captureAppId: 0 });
 	expect(events).toEqual(['nav:0:App:570', 'focus:main']);
 });
@@ -323,9 +354,9 @@ test('a tampered envelope cannot move a game callback onto desktop', async () =>
 test('the diagnostic name lookup also enforces the stored capture surface', () => {
 	const click = envelope();
 	capture(click, 'notificationtoasts_12345_desktop');
-	expect(invokeReplayHandler('notificationtoasts_12345_desktop', 570)).toBe(false);
+	expect(invokeReplayHandler('notificationtoasts_12345_desktop', 570, 4242)).toBe(false);
 	expect(events).toEqual([]);
-	expect(invokeReplayHandler('notificationtoasts_12345_desktop', 0)).toBe(true);
+	expect(invokeReplayHandler('notificationtoasts_12345_desktop', 0, 0)).toBe(true);
 	expect(events).toEqual(['replay']);
 });
 
@@ -619,7 +650,7 @@ test('a newer chat focus supersedes an older unresolved conversation', async () 
 test('an overlay replay cancels an earlier pending desktop chat raise', async () => {
  const desktopChat={...envelope(chat('76561197960265770')),focus:'chat' as const}; capture(desktopChat); await dispatchClick(desktopChat); await flush();
  sc.Overlay.GetOverlayBrowserInfo=async()=>[{appID:570}]; focusChanged(570);
- const overlay=envelope(null,570); capture(overlay,'notificationtoasts_uid570-42'); await dispatchClick(overlay); await flush();
+ const overlay=envelope(null,570); capture(overlay,'notificationtoasts_uid570-42_uid100570'); await dispatchClick(overlay); await flush();
  routedChatWindow(); await advance(100);
  expect(events).toEqual(['replay','replay']); expect(focusTargets).toEqual([]);
 });

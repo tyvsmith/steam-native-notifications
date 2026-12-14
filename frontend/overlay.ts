@@ -5,9 +5,9 @@ import { dlog } from './log';
 /**
  * The click surface and its window instance. A durable click runs the call
  * Steam's own toast handler makes on the navigator of the surface the click
- * lands on: window.SteamUIStore.WindowStore.GetOverlayInstanceWithFallback(
- * appid, 0) yields a game's overlay instance, or the main window's for appid
- * 0. No external steam:// URL reaches the overlay browser, so the overlay is
+ * lands on: window.SteamUIStore.WindowStore.GetOverlayInstance(appid, pid)
+ * yields a game's overlay instance, the main window's MainWindowInstance for
+ * appid 0. No external steam:// URL reaches the overlay browser, so the overlay is
  * driven from THIS context (docs/steam-routing.md, "The overlay").
  */
 
@@ -17,17 +17,26 @@ import { dlog } from './log';
  * overlay-context toast while the game was backgrounded), so the click bridge
  * re-checks focus at CLICK time instead of trusting the notify-time context.
  */
-/** undefined precedes the first focus event; null marks an invalid event. */
-let focusedOverlayAppId: number | null | undefined;
+/**
+ * The focused overlay as Steam records it (OnOverlayGameWindowFocusChanged(e,t)
+ * keeps m_unFocusedOverlayAppID and m_unFocusedOverlayPID). The PID tells a
+ * relaunched game, or a second overlay of one app, from the one a toast saw.
+ * undefined precedes the first focus event; null marks an invalid event.
+ */
+interface FocusedOverlay { appid: number; pid: number }
+let focusedOverlay: FocusedOverlay | null | undefined;
+
+/** Steam app IDs and PIDs are uint32; coercion could turn a failed signal into desktop. */
+function uint32(value: unknown): value is number {
+	return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
+}
 
 export function trackOverlayFocus(): void {
-	focusedOverlayAppId = undefined;
+	focusedOverlay = undefined;
 	try {
 		const sc: any = Reflect.get(globalThis, 'SteamClient');
-		sc?.System?.UI?.RegisterForOverlayGameWindowFocusChanged?.((appid: unknown) => {
-			// Steam app IDs are uint32; coercion could turn a failed signal into desktop.
-			focusedOverlayAppId = typeof appid === 'number' && Number.isInteger(appid) && appid >= 0 && appid <= 0xffffffff
-				? appid : null;
+		sc?.System?.UI?.RegisterForOverlayGameWindowFocusChanged?.((appid: unknown, pid: unknown) => {
+			focusedOverlay = uint32(appid) && uint32(pid) && (appid === 0 || pid > 0) ? { appid, pid } : null;
 		});
 	} catch (e) {
 		dlog(`overlay focus tracking failed: (enable verboseDiagnostics for details)`, () => `overlay focus tracking failed: ${(e as Error)?.message ?? e}`);
@@ -39,16 +48,25 @@ export function trackOverlayFocus(): void {
  * Missing, malformed, or contradictory discovery is unknown, never desktop.
  * An empty instance list confirms desktop even before the first focus event.
  */
-export async function currentClickSurface(): Promise<{ runningAppId: number | null; focusedAppId: number } | null> {
+export interface ClickSurface {
+	runningAppId: number | null;
+	/** 0 for the desktop, else the focused overlay's appid. */
+	focusedAppId: number;
+	/** The focused overlay's process; 0 on the desktop. */
+	focusedPid: number;
+}
+
+export async function currentClickSurface(): Promise<ClickSurface | null> {
 	try {
 		const sc: any = Reflect.get(globalThis, 'SteamClient');
 		const info = await sc?.Overlay?.GetOverlayBrowserInfo?.();
 		if (!Array.isArray(info)) return null;
 		const appids = info.map((entry: any) => Number(entry?.appID));
 		if (appids.some((appid) => !Number.isSafeInteger(appid) || appid <= 0)) return null;
-		const focused = focusedOverlayAppId;
-		if (focused === null) return null;
-		if (focused !== undefined && focused > 0) {
+		const state = focusedOverlay;
+		if (state === null) return null;
+		if (state && state.appid > 0) {
+			const focused = state.appid;
 			if (!appids.includes(focused)) return null;
 			// Nested Gamescope can retain inner game focus after its host loses
 			// focus. Only a positively identified host may override Steam.
@@ -57,12 +75,14 @@ export async function currentClickSurface(): Promise<{ runningAppId: number | nu
 				host = await gameHostFocus(focused);
 			} catch { /* An unavailable host probe leaves Steam's selection intact. */ }
 			// Even a rejected probe can outlive the focus state it queried.
-			if (focusedOverlayAppId !== focused) return null;
+			if (focusedOverlay?.appid !== focused || focusedOverlay.pid !== state.pid) return null;
 			dlog(`focus-host: appid=${focused} result=${host}`);
-			return { runningAppId: focused, focusedAppId: host === 'desktop' ? 0 : focused };
+			return host === 'desktop'
+				? { runningAppId: focused, focusedAppId: 0, focusedPid: 0 }
+				: { runningAppId: focused, focusedAppId: focused, focusedPid: state.pid };
 		}
-		if (appids.length === 0) return { runningAppId: null, focusedAppId: 0 };
-		return focused === 0 ? { runningAppId: appids[0], focusedAppId: 0 } : null;
+		if (appids.length === 0) return { runningAppId: null, focusedAppId: 0, focusedPid: 0 };
+		return state?.appid === 0 ? { runningAppId: appids[0], focusedAppId: 0, focusedPid: 0 } : null;
 	} catch {
 		return null;
 	}
@@ -74,17 +94,21 @@ function isGamepadNavigator(nav: any): boolean {
 }
 
 /**
- * A surface's window instance: the main window for appid 0, else that game's
- * overlay. GetOverlayInstanceWithFallback answers the main window when the
- * overlay is gone, which would move an in-game click onto the desktop, so a
- * game asks for its overlay alone and must own it.
+ * A surface's window instance: the main window for appid 0, else the overlay
+ * of that game process. GetOverlayInstanceWithFallback answers the main window
+ * when the overlay is gone, which would move an in-game click onto the
+ * desktop, so a game asks for its overlay alone, as Steam's own focus test
+ * does (GetOverlayInstance(GetFocusedOverlayAppID(), GetFocusedOverlayPID())).
+ * PID 0 would match any overlay of the app, so a game surface needs its PID.
  */
-export function surfaceInstance(appid: number): any {
+export function surfaceInstance(appid: number, pid = 0): any {
 	try {
 		const store: any = Reflect.get(globalThis, 'SteamUIStore')?.WindowStore;
 		if (appid === 0) return store?.MainWindowInstance ?? null;
-		const instance = store?.GetOverlayInstance?.(appid, 0);
-		return instance?.params?.browserInfo?.m_unAppID === appid ? instance : null;
+		if (!(pid > 0)) return null;
+		const instance = store?.GetOverlayInstance?.(appid, pid);
+		const info = instance?.params?.browserInfo;
+		return info?.m_unAppID === appid && info?.m_unPID === pid ? instance : null;
 	} catch {
 		return null;
 	}
@@ -117,11 +141,11 @@ function navigatorMethod(nav: any, call: NavigatorCall): (() => unknown) | null 
  * Run one call on a surface's navigator. Every refusal and throw is logged;
  * true only when Steam accepted the call without throwing.
  */
-export async function runNavigatorCall(appid: number, call: NavigatorCall): Promise<boolean> {
+export async function runNavigatorCall(appid: number, pid: number, call: NavigatorCall): Promise<boolean> {
 	try {
-		const instance = surfaceInstance(appid);
+		const instance = surfaceInstance(appid, pid);
 		if (!instance) {
-			dlog(`navigator: ${call.call} refused: no ${appid === 0 ? 'main window' : 'overlay'} instance for appid=${appid}`);
+			dlog(`navigator: ${call.call} refused: no ${appid === 0 ? 'main window' : 'overlay'} instance for appid=${appid}${appid === 0 ? '' : ` pid=${pid}`}`);
 			return false;
 		}
 		const nav = instance.Navigator;
@@ -144,16 +168,16 @@ export async function runNavigatorCall(appid: number, call: NavigatorCall): Prom
  * instance.params.browserInfo). Big Picture opens the Quick Access menu
  * through a store the plugin cannot reach, so it is refused.
  */
-export async function openChat(appid: number, steamid64: string): Promise<boolean> {
+export async function openChat(appid: number, pid: number, steamid64: string): Promise<boolean> {
 	try {
 		const account = BigInt(steamid64) - 76561197960265728n;
 		if (account <= 0n || account > 0xffffffffn) {
 			dlog('navigator: chat refused: not an individual account');
 			return false;
 		}
-		const instance = surfaceInstance(appid);
+		const instance = surfaceInstance(appid, pid);
 		if (!instance) {
-			dlog(`navigator: chat refused: no ${appid === 0 ? 'main window' : 'overlay'} instance for appid=${appid}`);
+			dlog(`navigator: chat refused: no ${appid === 0 ? 'main window' : 'overlay'} instance for appid=${appid}${appid === 0 ? '' : ` pid=${pid}`}`);
 			return false;
 		}
 		if (isGamepadNavigator(instance.Navigator)) {
