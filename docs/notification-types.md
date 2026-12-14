@@ -11,7 +11,7 @@ the citations. "observed" rows were additionally clicked on a real client with
 a Steam window focused. The count runs the routing rules with valid sample
 payloads; missing required data can still prevent a call.
 
-- **35** types have a durable call
+- **36** types have a durable call
 - **22** types are inert in Steam itself: a click only dismisses
 - Exact replay is independent of this catalog: a proved callback can run on its
   captured surface during the same Steam session even when this table says none
@@ -67,7 +67,7 @@ payloads; missing required data can still prevent a call.
 | 43 | `StreamingClientConnection` | nothing | none | client, bundle |
 | 44 | `FamilyInvite` | family join page for that invite | `SteamWeb`: join page | server, bundle |
 | 45 | `PlaytimeWarning` | playtime dialog | `RequestPlaytimeDialog("manual")` | client, bundle |
-| 46 | `FamilyPurchaseRequest` | family management, requests tab | `SteamWeb`: requests tab | server, bundle |
+| 46 | `FamilyPurchaseRequest` | that purchase request’s cart page | `SteamWeb`: purchase request page | server, bundle |
 | 47 | `FamilyPurchaseRequestResponse` | family management, requests tab | `SteamWeb`: requests tab | server, bundle |
 | 48 | `ParentalFeatureRequest` | family management, requests tab | `SteamWeb`: requests tab | server, bundle |
 | 49 | `ParentalPlaytimeRequest` | family management, requests tab | `SteamWeb`: requests tab | server, bundle |
@@ -75,7 +75,7 @@ payloads; missing required data can still prevent a call.
 | 51 | `ParentalFeatureResponse` | family management, requests tab | `SteamWeb`: requests tab | server, bundle |
 | 52 | `ParentalPlaytimeResponse` | family management, requests tab | `SteamWeb`: requests tab | server, bundle |
 | 53 | `RequestedGameAdded` | library page after a package→app lookup | none — lookup unavailable here | server, bundle |
-| 54 | `ClipDownloaded` | that clip in the Media dialog | none — not routed | server, bundle |
+| 54 | `ClipDownloaded` | that clip in the Media dialog | `Media.Clip(<clip_id>)`; `Media.Grid` without a clip id | server, bundle |
 | 55 | `GameRecordingStart` | explicit no-op | none | client, bundle |
 | 56 | `GameRecordingStop` | that clip in the Media dialog | `Media.Clip(<clip_id>)`; `Media.Grid` without a clip id | client, bundle |
 | 57 | `GameRecordingUserMarkerAdded` | explicit no-op | none | client, bundle |

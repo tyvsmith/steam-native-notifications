@@ -242,9 +242,17 @@ export function serverCall(n: ServerNotification): NavCall | null {
 				: null;
 		}
 
-		// Family/parental requests and responses all land on the requests tab.
+		case 17: {
+			// Family purchase request: that request's cart page (`xqn`)
+			const familyid = typeof body.familyid === 'number' || typeof body.familyid === 'string' ? body.familyid : null;
+			const request = typeof body.request_id === 'number' || typeof body.request_id === 'string' ? body.request_id : null;
+			return store && familyid !== null && request !== null
+				? steamWeb(`${store}cart/purchaserequest/${familyid}/${request}`)
+				: null;
+		}
+
+		// The other family/parental requests and responses land on the requests tab.
 		case 15:
-		case 17:
 		case 18:
 		case 19:
 		case 20:
@@ -260,10 +268,12 @@ export function serverCall(n: ServerNotification): NavCall | null {
 		case 29: // Trade reversal: my trade history
 			return community ? steamWeb(`${community}my/tradehistory`) : null;
 
+		case 24: // Clip downloaded `eNi`: Media.Clip({state:{id: body.clip_id}})
+			return media('Media.Clip', body.clip_id);
+
 		// RequestedGameAdded `BMi` calls App() only after Steam's package->app
-		// lookup, which is not reachable here; ClipDownloaded is not routed yet.
+		// lookup, which is not reachable here: nothing.
 		case 22:
-		case 24:
 			return null;
 
 		// A server type absent from the verified catalog gets only the neutral

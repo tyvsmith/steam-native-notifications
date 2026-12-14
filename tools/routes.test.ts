@@ -128,7 +128,11 @@ is('serverCall 14 ModeratorMsg opens the message',
 is('serverCall 16 FamilyInvite opens the join page',
 	server(16, { familyid: 9 }),
 	web('https://store.steampowered.com/account/familymanagement/join?invitation=9'));
-for (const type of [15, 17, 18, 19, 20, 21]) {
+is('serverCall 17 FamilyPurchaseRequest opens that request',
+	server(17, { familyid: 9, request_id: '42' }),
+	web('https://store.steampowered.com/cart/purchaserequest/9/42'));
+is('serverCall 17 without a request id routes nothing', server(17, { familyid: 9 }), null);
+for (const type of [15, 18, 19, 20, 21]) {
 	is(`serverCall ${type} opens the family requests tab`,
 		server(type), web('https://store.steampowered.com/account/familymanagement?tab=requests'));
 }
@@ -139,7 +143,8 @@ is('serverCall 28 without an appid routes nothing', server(28), null);
 is('serverCall 29 TradeReversal opens my trade history',
 	server(29), web('https://steamcommunity.com/my/tradehistory'));
 is('serverCall 22 RequestedGameAdded routes nothing', server(22), null);
-is('serverCall 24 ClipDownloaded routes nothing', server(24), null);
+is('serverCall 24 ClipDownloaded opens that clip',
+	server(24, { clip_id: 'clip_1' }), { call: 'Media.Clip', args: ['clip_1'] });
 is('serverCall unknown type opens Steam generally', server(999), steamUrl('steam://open/main'));
 
 // --- urlstore --------------------------------------------------------------
