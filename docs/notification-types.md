@@ -3,84 +3,86 @@
 # Notification types
 
 Every value of `EClientNotificationType`: what Steam's own toast click does,
-and which durable fallback this plugin can derive. The actions were read out of
-Steam's shipped UI bundle; `docs/steam-routing.md` is the analysis this table summarizes,
-with the citations. "observed" rows were additionally clicked on a real client
-with a Steam window focused. The fallback count runs the URL and action rules
-with valid sample payloads; missing required data can still prevent a fallback.
+and the durable call this plugin replays once Steam's exact handler is gone.
+Each call is the one Steam's handler makes on the clicked surface's navigator
+(or FriendsUI, for chat). The actions were read out of Steam's shipped UI
+bundle; `docs/steam-routing.md` is the analysis this table summarizes, with
+the citations. "observed" rows were additionally clicked on a real client with
+a Steam window focused. The count runs the routing rules with valid sample
+payloads; missing required data can still prevent a call.
 
-- **35** types have a durable fallback, including media and playtime action tokens
+- **35** types have a durable call
 - **22** types are inert in Steam itself: a click only dismisses
 - Exact replay is independent of this catalog: a proved callback can run on its
   captured surface during the same Steam session even when this table says none
 - A client type absent from this generated catalog falls back only to
-  `steam://open/main`; known inert types remain inert
-- Group chat has no durable fallback; its room dispatcher needs session-only
+  `ExecuteSteamURL("steam://open/main")` on the desktop; known inert types remain inert
+- Group chat has no durable call; its room dispatcher needs session-only
   toast context, so a missing callback or changed surface leaves the click inert
 - "server" types arrive from the web notification system; their payload is
   `body_data` JSON on the toast's React object, not a client protobuf.
 
-| # | Type | Steam's click does | Durable fallback | Basis |
+| # | Type | Steam's click does | Durable call | Basis |
 |---|---|---|---|---|
-| 1 | `DownloadCompleted` | library page for the game | `steam://nav/games/details/<appid>` | client, bundle + observed |
-| 2 | `FriendInvite` | client no-op; arrives as server FriendInvite instead | `steam://openurl/` + pending invites page | server, bundle |
-| 3 | `FriendInGame` | chat dialog with that friend | `steam://friends/message/<steamid>` | client, bundle |
-| 4 | `FriendOnline` | chat dialog with that friend | `steam://friends/message/<steamid>` | client, bundle + observed |
-| 5 | `Achievement` | the game’s achievements page (URL store) | `steam://openurl/` + resolved `SteamIDAchievementsPage` | client, bundle |
+| 1 | `DownloadCompleted` | library page for the game | `App(<appid>)` | client, bundle + observed |
+| 2 | `FriendInvite` | client no-op; arrives as server FriendInvite instead | `SteamWeb`: pending invites page | server, bundle |
+| 3 | `FriendInGame` | chat dialog with that friend | `ShowFriendChatDialog(<steamid>)` | client, bundle |
+| 4 | `FriendOnline` | chat dialog with that friend | `ShowFriendChatDialog(<steamid>)` | client, bundle + observed |
+| 5 | `Achievement` | the game’s achievements page (URL store) | `SteamWeb`: resolved `SteamIDAchievementsPage` | client, bundle |
 | 6 | `LowBattery` | dismiss only | none | client, bundle |
-| 7 | `SystemUpdate` | Settings → System | `steam://settings/system` | client, bundle |
-| 8 | `FriendMessage` | chat dialog with the sender | `steam://friends/message/<steamid>` | client, bundle + observed |
+| 7 | `SystemUpdate` | Settings → System | `Settings("System")` | client, bundle |
+| 8 | `FriendMessage` | chat dialog with the sender | `ShowFriendChatDialog(<steamid>)` | client, bundle + observed |
 | 9 | `GroupChatMessage` | that chat room’s dialog | none; exact replay only, because the room dispatcher requires session-only toast context | client, bundle |
-| 10 | `FriendInviteRollup` | pending-invites dialog | `steam://openurl/` + pending invites page | client, bundle |
+| 10 | `FriendInviteRollup` | pending-invites dialog | `SteamWeb`: pending invites page | client, bundle |
 | 12 | `FamilySharingStopPlaying` | nothing | none | client, bundle |
-| 14 | `Screenshot` | that screenshot in the Media dialog | `action:screenshot:<screenshot_handle>`; `action:media` without a handle | client, bundle |
-| 15 | `CloudSyncFailure` | library page for the game | `steam://nav/games/details/<appid>` | client, bundle |
-| 16 | `CloudSyncConflict` | library page for the game | `steam://nav/games/details/<appid>` | client, bundle |
-| 17 | `IncomingVoiceChat` | chat dialog; does not accept the call | `steam://friends/message/<steamid>` | client, bundle + observed |
+| 14 | `Screenshot` | that screenshot in the Media dialog | `Media.Screenshot(<screenshot_handle>)`; `Media.Grid` without a handle | client, bundle |
+| 15 | `CloudSyncFailure` | library page for the game | `App(<appid>)` | client, bundle |
+| 16 | `CloudSyncConflict` | library page for the game | `App(<appid>)` | client, bundle |
+| 17 | `IncomingVoiceChat` | chat dialog; does not accept the call | `ShowFriendChatDialog(<steamid>)` | client, bundle + observed |
 | 18 | `ClaimSteamDeckRewards` | account page (renders only with a Deck) | none | client, bundle |
-| 19 | `GiftReceived` | client no-op; arrives as server Gift instead | `steam://openurl/` + resolved `PendingGift` | server, bundle |
-| 20 | `ItemAnnouncement` | client no-op; arrives as server Item instead | `steam://openurl/` + my inventory | server, bundle |
+| 19 | `GiftReceived` | client no-op; arrives as server Gift instead | `SteamWeb`: resolved `PendingGift` | server, bundle |
+| 20 | `ItemAnnouncement` | client no-op; arrives as server Item instead | `SteamWeb`: my inventory | server, bundle |
 | 21 | `HardwareSurvey` | survey modal | none | client, bundle |
 | 22 | `LowDiskSpace` | confirmation dialog, OK opens Settings → Storage | none | client, bundle |
 | 23 | `BatteryTemperature` | dismiss only | none | client, bundle |
 | 24 | `DockUnsupportedFirmware` | firmware modal | none | client, bundle |
 | 25 | `PeerContentUpload` | nothing (no component) | none | client, bundle |
 | 26 | `CannotReadControllerGuideButton` | info modal | none | client, bundle |
-| 27 | `Comment` | the commented page (server URL) | `steam://openurl/` + community + notification url | server, bundle |
-| 28 | `Wishlist` | wishlist or the app’s store page (server data) | `steam://openurl/` + wishlist/store page | server, bundle |
-| 29 | `TradeOffer` | your trade offers page | `steam://openurl/` + trade offers page | server, bundle |
-| 30 | `AsyncGame` | your game notifications page | `steam://openurl/` + game notifications page | server, bundle |
-| 31 | `General` | the link in the notification body | `steam://openurl/` + body link | server, bundle |
-| 32 | `HelpRequest` | that help ticket’s wizard page | `steam://openurl/` + ticket page | server, bundle |
+| 27 | `Comment` | the commented page (server URL) | `SteamWeb`: community + notification url | server, bundle |
+| 28 | `Wishlist` | wishlist or the app’s store page (server data) | `SteamWeb`: wishlist/store page | server, bundle |
+| 29 | `TradeOffer` | your trade offers page | `SteamWeb`: trade offers page | server, bundle |
+| 30 | `AsyncGame` | your game notifications page | `SteamWeb`: game notifications page | server, bundle |
+| 31 | `General` | the link in the notification body | `SteamWeb`: body link | server, bundle |
+| 32 | `HelpRequest` | that help ticket’s wizard page | `SteamWeb`: ticket page | server, bundle |
 | 33 | `OverlaySplashScreen` | explicit no-op | none | client, bundle |
 | 34 | `BroadcastAvailableToWatch` | explicit no-op | none | client, bundle |
 | 35 | `TimedTrialRemaining` | explicit no-op | none | client, bundle |
 | 36 | `LoginRefresh` | explicit no-op | none | client, bundle |
-| 37 | `MajorSale` | the link in the notification body | `steam://openurl/` + body link | server, bundle |
+| 37 | `MajorSale` | the link in the notification body | `SteamWeb`: body link | server, bundle |
 | 38 | `TimerExpired` | explicit no-op | none | client, bundle |
-| 39 | `ModeratorMsg` | that moderator message | `steam://openurl/` + message page | server, bundle |
+| 39 | `ModeratorMsg` | that moderator message | `SteamWeb`: message page | server, bundle |
 | 40 | `SteamInputActionSetChanged` | nothing | none | client, bundle |
 | 41 | `RemoteClientConnection` | nothing | none | client, bundle |
 | 42 | `RemoteClientStartStream` | nothing | none | client, bundle |
 | 43 | `StreamingClientConnection` | nothing | none | client, bundle |
-| 44 | `FamilyInvite` | family join page for that invite | `steam://openurl/` + join page | server, bundle |
-| 45 | `PlaytimeWarning` | playtime dialog | `action:requestplaytime` | client, bundle |
-| 46 | `FamilyPurchaseRequest` | family management, requests tab | `steam://openurl/` + requests tab | server, bundle |
-| 47 | `FamilyPurchaseRequestResponse` | family management, requests tab | `steam://openurl/` + requests tab | server, bundle |
-| 48 | `ParentalFeatureRequest` | family management, requests tab | `steam://openurl/` + requests tab | server, bundle |
-| 49 | `ParentalPlaytimeRequest` | family management, requests tab | `steam://openurl/` + requests tab | server, bundle |
+| 44 | `FamilyInvite` | family join page for that invite | `SteamWeb`: join page | server, bundle |
+| 45 | `PlaytimeWarning` | playtime dialog | `RequestPlaytimeDialog("manual")` | client, bundle |
+| 46 | `FamilyPurchaseRequest` | family management, requests tab | `SteamWeb`: requests tab | server, bundle |
+| 47 | `FamilyPurchaseRequestResponse` | family management, requests tab | `SteamWeb`: requests tab | server, bundle |
+| 48 | `ParentalFeatureRequest` | family management, requests tab | `SteamWeb`: requests tab | server, bundle |
+| 49 | `ParentalPlaytimeRequest` | family management, requests tab | `SteamWeb`: requests tab | server, bundle |
 | 50 | `GameRecordingError` | explicit no-op | none | client, bundle |
-| 51 | `ParentalFeatureResponse` | family management, requests tab | `steam://openurl/` + requests tab | server, bundle |
-| 52 | `ParentalPlaytimeResponse` | family management, requests tab | `steam://openurl/` + requests tab | server, bundle |
+| 51 | `ParentalFeatureResponse` | family management, requests tab | `SteamWeb`: requests tab | server, bundle |
+| 52 | `ParentalPlaytimeResponse` | family management, requests tab | `SteamWeb`: requests tab | server, bundle |
 | 53 | `RequestedGameAdded` | library page after a package→app lookup | none — lookup unavailable here | server, bundle |
-| 54 | `ClipDownloaded` | that clip in the Media dialog | none — Media dialogs have no URL | server, bundle |
+| 54 | `ClipDownloaded` | that clip in the Media dialog | none — not routed | server, bundle |
 | 55 | `GameRecordingStart` | explicit no-op | none | client, bundle |
-| 56 | `GameRecordingStop` | that clip in the Media dialog | `action:clip:<clip_id>`; `action:media` without a clip id | client, bundle |
+| 56 | `GameRecordingStop` | that clip in the Media dialog | `Media.Clip(<clip_id>)`; `Media.Grid` without a clip id | client, bundle |
 | 57 | `GameRecordingUserMarkerAdded` | explicit no-op | none | client, bundle |
-| 58 | `GameRecordingInstantClip` | that clip in the Media dialog | `action:clip:<clip_id>`; `action:media` without a clip id | client, bundle |
-| 59 | `PlaytestInvite` | gated-access page for the app | `steam://openurl/` + gated-access page | server, bundle |
-| 60 | `TradeReversal` | your trade history page | `steam://openurl/` + trade history | server, bundle |
-| 61 | `HardwareUpdateAvailable` | Settings → Controller (desktop) | `steam://settings/controller` | client, bundle |
+| 58 | `GameRecordingInstantClip` | that clip in the Media dialog | `Media.Clip(<clip_id>)`; `Media.Grid` without a clip id | client, bundle |
+| 59 | `PlaytestInvite` | gated-access page for the app | `SteamWeb`: gated-access page | server, bundle |
+| 60 | `TradeReversal` | your trade history page | `SteamWeb`: trade history | server, bundle |
+| 61 | `HardwareUpdateAvailable` | Settings → Controller (desktop) | `Settings("Controller")`; `"System"` on a Big Picture navigator | client, bundle |
 | 62 | `ControllerLowBattery` | dismiss only | none | client, bundle |
 | 63 | `ControllerConnected` | nothing | none | client, bundle |
 | 64 | `ControllerDisconnected` | nothing | none | client, bundle |

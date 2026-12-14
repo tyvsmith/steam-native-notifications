@@ -39,7 +39,7 @@ const NOTIFICATION = [
 	'replay: candidates',
 	'replay: invoke',
 	'click-bridge',
-	'overlay: ',
+	'navigator: ',
 	'steam-url: click',
 	'steam-url: ignored',
 	'focus:',

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
-import type { ClickEnvelope } from '../frontend/click';
+import type { ClickEnvelope, NavCall } from '../frontend/click';
 
 // Keep replay, surface discovery, and dispatch real; replace only the host APIs.
 const events: string[] = [];
@@ -12,12 +12,23 @@ function installSteamUI() {
 	Reflect.set(globalThis, 'SteamUIStore', { MainInstanceUIMode: 7, WindowStore: {
 		GetOverlayInstanceWithFallback: (appid: number) => ({
 			params: { browserInfo: { appid } },
-			Navigator: { Settings(page: string) { events.push(`overlay:${appid}:settings:${page}`); }, ...navigator },
-			NavigateToSteamWeb(url: string) { events.push(`overlay:${appid}:${url}`); },
+			Navigator: {
+				type: appid === 0 ? 'desktop' : 'desktopoverlay',
+				App(id: number) { events.push(`nav:${appid}:App:${id}`); },
+				SteamWeb(url: string) { events.push(`nav:${appid}:SteamWeb:${url}`); },
+				Settings(page: string) { events.push(`nav:${appid}:Settings:${page}`); },
+				...navigator,
+			},
 		}),
 	} });
 	Reflect.set(globalThis, 'g_FriendsUIApp', { FriendStore: { GetFriend: (account: number) => ({ OpenChatDialog: (info: any) => openChatDialog(info, account) }) } });
 }
+
+const chat = (steamid: string): NavCall => ({ call: 'ShowFriendChatDialog', args: [steamid] });
+const web = (url: string): NavCall => ({ call: 'SteamWeb', args: [url] });
+const app = (appid: number): NavCall => ({ call: 'App', args: [appid] });
+const steamUrl = (url: string): NavCall => ({ call: 'ExecuteSteamURL', args: [url] });
+const MEDIA: NavCall = { call: 'Media.Grid', args: [] };
 mock.module('millennium', () => ({
 	ffi: (name: string) => async (value: string, target: string) => {
 		if (name === 'FocusSteam') { events.push(`focus:${value}`); focusTargets.push(target); }
@@ -29,7 +40,7 @@ mock.module('millennium', () => ({
 const { dispatchClick } = await import('../frontend/clickbridge');
 const { stashToastHandler, invokeReplayHandler } = await import('../frontend/replay');
 const { trackOverlayFocus } = await import('../frontend/overlay');
-const { clientOverlayAction } = await import('../frontend/routes');
+const { decodeClickEnvelope, encodeClickEnvelope } = await import('../frontend/click');
 
 let focusChanged: (appid: unknown) => void;
 let sc: any;
@@ -45,8 +56,8 @@ function mainWindow() {
 	}]]) });
 }
 
-function envelope(fallback: string | null = null, captureAppId = 0): ClickEnvelope {
-	return { v: 1 as const, token: (++nextToken).toString(16).padStart(32, '0'), captureAppId, fallback, focus: 'main' as const };
+function envelope(call: NavCall | null = null, captureAppId = 0): ClickEnvelope {
+	return { v: 2 as const, token: (++nextToken).toString(16).padStart(32, '0'), captureAppId, call, focus: 'main' as const };
 }
 
 function toastWindow(fn = () => { events.push('replay'); }): Window {
@@ -90,7 +101,7 @@ beforeEach(() => {
 	trackOverlayFocus();
 	focusChanged(0);
 	navigator = { Media: { Grid() { events.push('media'); } } };
-	openChatDialog = (info: any, account: number) => { events.push(`overlay:${info.appid}:chat:${account}`); };
+	openChatDialog = (info: any, account: number) => { events.push(`chat:${info.appid}:${account}`); };
 	installSteamUI();
 	mainWindow();
 });
@@ -110,10 +121,10 @@ for (const running of [false, true]) {
 	test(`desktop chat fallback does not open main window (game running=${running})`, async () => {
 		Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
 		sc.Overlay.GetOverlayBrowserInfo = async () => running ? [{ appID: 570 }] : [];
-		const click = { ...envelope('steam://friends/message/76561197982882208'), focus: 'chat' as const };
+		const click = { ...envelope(chat('76561197982882208')), focus: 'chat' as const };
 		void dispatchClick(click);
 		await flush();
-		expect(events).toEqual(['overlay:0:chat:22616480']);
+		expect(events).toEqual(['chat:0:22616480']);
 	});
 }
 
@@ -121,10 +132,10 @@ test('a backgrounded Gamescope host overrides stale Steam focus before replay', 
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	focusChanged(570);
 	hostFocus = 'desktop';
-	const click = envelope('steam://friends/message/76561198018634384', 570);
+	const click = envelope(chat('76561198018634384'), 570);
 	capture(click, 'notificationtoasts_uid570-10000');
 	await dispatchClick(click);
-	expect(events).toEqual(['overlay:0:chat:58368656', 'focus:main']);
+	expect(events).toEqual(['chat:0:58368656', 'focus:main']);
 });
 
 for (const outcome of ['game', 'desktop', 'unknown', 'reject']) {
@@ -136,7 +147,7 @@ for (const outcome of ['game', 'desktop', 'unknown', 'reject']) {
 			hostFocus = new Promise<string>((resolve, reject) => {
 				finish = () => outcome === 'reject' ? reject(new Error('probe unavailable')) : resolve(outcome);
 			});
-			const click = envelope('steam://friends/message/76561198018634384', 570);
+			const click = envelope(chat('76561198018634384'), 570);
 			capture(click, 'notificationtoasts_uid570-10000');
 			const pending = dispatchClick(click);
 			await flush();
@@ -154,8 +165,8 @@ for (const result of ['"desktop"', '"\\u0064esktop"']) {
 		sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 		focusChanged(570);
 		hostFocus = result;
-		await dispatchClick(envelope('steam://friends/message/76561198018634384', 570));
-		expect(events).toEqual(['overlay:570:chat:58368656']);
+		await dispatchClick(envelope(chat('76561198018634384'), 570));
+		expect(events).toEqual(['chat:570:58368656']);
 	});
 }
 
@@ -192,7 +203,7 @@ test('a Millennium desktop toast can be stashed and replayed', async () => {
 
 for (const value of [null, undefined, false, true, '', ' ', 'bogus', '0', '570', -1, 0.5, NaN, Infinity, 4294967296, Number.MAX_SAFE_INTEGER + 1]) {
 	test(`an invalid raw focus callback refuses dispatch: ${String(value)}`, async () => {
-		const click = envelope('steam://openurl/https://steamcommunity.com/example');
+		const click = envelope(web('https://steamcommunity.com/example'));
 		capture(click);
 		sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }, { appID: 1 }];
 		focusChanged(570);
@@ -213,7 +224,7 @@ test('an invalid focus callback stays unknown even with an empty overlay list', 
 test('an out-of-range focus callback cannot select an out-of-range overlay', async () => {
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 4294967296 }];
 	focusChanged(4294967296);
-	await dispatchClick(envelope('steam://openurl/https://steamcommunity.com/example'));
+	await dispatchClick(envelope(web('https://steamcommunity.com/example')));
 	expect(events).toEqual([]);
 });
 
@@ -228,12 +239,12 @@ test('a valid zero focus callback restores desktop after an invalid callback', a
 });
 
 test('a tampered envelope cannot move a desktop callback onto a game', async () => {
-	const click = envelope('steam://openurl/https://steamcommunity.com/example');
+	const click = envelope(web('https://steamcommunity.com/example'));
 	capture(click);
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	focusChanged(570);
 	await dispatchClick({ ...click, captureAppId: 570 });
-	expect(events).toEqual(['overlay:570:https://steamcommunity.com/example']);
+	expect(events).toEqual(['nav:570:SteamWeb:https://steamcommunity.com/example']);
 });
 
 test('a matching game callback still replays', async () => {
@@ -289,18 +300,18 @@ test('an absent replay without fallback does not open a window', async () => {
 });
 
 test('an overlay capture clicked with its game backgrounded uses desktop chat', async () => {
-	const click = envelope('steam://friends/message/76561198000000000', 570);
+	const click = envelope(chat('76561198000000000'), 570);
 	capture(click, 'notificationtoasts_uid570-10001');
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	await dispatchClick(click);
-	expect(events).toEqual(['overlay:0:chat:39734272', 'focus:main']);
+	expect(events).toEqual(['chat:0:39734272', 'focus:main']);
 });
 
 test('a tampered envelope cannot move a game callback onto desktop', async () => {
-	const click = envelope('steam://nav/games/details/570', 570);
+	const click = envelope(app(570), 570);
 	capture(click, 'notificationtoasts_uid570-10001');
 	await dispatchClick({ ...click, captureAppId: 0 });
-	expect(events).toEqual(['url:steam://nav/games/details/570', 'focus:main']);
+	expect(events).toEqual(['nav:0:App:570', 'focus:main']);
 });
 
 test('the diagnostic name lookup also enforces the stored capture surface', () => {
@@ -313,7 +324,7 @@ test('the diagnostic name lookup also enforces the stored capture surface', () =
 });
 
 test('unknown initial focus with a running game refuses dispatch', async () => {
-	const click = envelope('steam://nav/games/details/570');
+	const click = envelope(app(570));
 	capture(click);
 	trackOverlayFocus();
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
@@ -332,8 +343,8 @@ test('an empty overlay list confirms desktop before the first focus event', asyn
 test('several running games use the positively focused overlay', async () => {
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 730 }, { appID: 570 }];
 	focusChanged(570);
-	await dispatchClick(envelope('steam://openurl/https://steamcommunity.com/example'));
-	expect(events).toEqual(['overlay:570:https://steamcommunity.com/example']);
+	await dispatchClick(envelope(web('https://steamcommunity.com/example')));
+	expect(events).toEqual(['nav:570:SteamWeb:https://steamcommunity.com/example']);
 });
 
 // Big Picture queues the store's web page privately; Steam's own toasts use the navigator.
@@ -343,50 +354,43 @@ test('Big Picture opens in-game web pages, settings and media the way Steam does
 	(globalThis as any).SteamUIStore.MainInstanceUIMode = 4;
 	// Its Media.Grid reads e.state without a guard.
 	navigator = { type: 'gamepad', SteamWeb(url: string) { events.push(`nav:${url}`); }, Media: { Grid(e: any) { events.push(`media:${typeof e.state}`); } } };
-	await dispatchClick(envelope('steam://openurl/https://steamcommunity.com/example'));
-	await dispatchClick(envelope('steam://settings/controller'));
-	await dispatchClick(envelope('action:media'));
-	expect(events).toEqual(['nav:https://steamcommunity.com/example', 'overlay:570:settings:System', 'media:undefined']);
+	await dispatchClick(envelope(web('https://steamcommunity.com/example')));
+	await dispatchClick(envelope({ call: 'Settings', args: ['Controller'] }));
+	await dispatchClick(envelope(MEDIA));
+	expect(events).toEqual(['nav:https://steamcommunity.com/example', 'nav:570:Settings:System', 'media:undefined']);
 });
 
 test("Steam's hardware update fallback opens Controller settings in the overlay", async () => {
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	focusChanged(570);
-	await dispatchClick(envelope('steam://settings/controller'));
-	expect(events).toEqual(['overlay:570:settings:Controller']);
-});
-
-test('an unverified settings route is refused in-game', async () => {
-	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
-	focusChanged(570);
-	await dispatchClick(envelope('steam://settings/account'));
-	expect(events).toEqual([]);
+	await dispatchClick(envelope({ call: 'Settings', args: ['Controller'] }));
+	expect(events).toEqual(['nav:570:Settings:Controller']);
 });
 
 test('the general fallback opens Steam while a game is focused', async () => {
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	focusChanged(570);
-	await dispatchClick(envelope('steam://open/main'));
+	await dispatchClick(envelope(steamUrl('steam://open/main')));
 	expect(events).toEqual(['url:steam://open/main', 'focus:main']);
 });
 
 test('the Millennium updates fallback opens on desktop while a game is focused', async () => {
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	focusChanged(570);
-	await dispatchClick(envelope('steam://millennium/settings/updates'));
+	await dispatchClick(envelope(steamUrl('steam://millennium/settings/updates')));
 	expect(events).toEqual(['url:steam://millennium/settings/updates', 'focus:main']);
 });
 
 test('an explicit Millennium activation opens on desktop while a game is focused', async () => {
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	focusChanged(570);
-	await dispatchClick(envelope('steam://millennium/sidebar'));
+	await dispatchClick(envelope(steamUrl('steam://millennium/sidebar')));
 	expect(events).toEqual(['url:steam://millennium/sidebar', 'focus:main']);
 });
 
 for (const discovery of ['throws', 'missing', 'malformed', 'empty', 'other-game']) {
 	test(`unknown surface refuses desktop replay and fallback when discovery is ${discovery}`, async () => {
-		const click = envelope('steam://nav/games/details/570');
+		const click = envelope(app(570));
 		capture(click);
 		focusChanged(570);
 		sc.Overlay.GetOverlayBrowserInfo = discovery === 'missing' ? undefined : async () => {
@@ -407,10 +411,6 @@ test('failed discovery without a game signal still refuses desktop replay', asyn
 	expect(events).toEqual([]);
 });
 
-test('group chat has no durable action even with valid room coordinates', () => {
-	expect(clientOverlayAction(9, { chat_group_id: '7', chat_id: '8' })).toBeNull();
-});
-
 test('group chat preserves same-session exact replay', async () => {
 	const click = { ...envelope(), focus: 'chat' as const };
 	capture(click);
@@ -423,29 +423,56 @@ test('a group-chat notification without its session callback remains inert', asy
 	expect(events).toEqual([]);
 });
 
+// Version-1 envelopes from before the navigator calls still sit in daemon history.
+function legacy(fallback: string): ClickEnvelope {
+	const encoded = encodeClickEnvelope({ v: 1, token: (++nextToken).toString(16).padStart(32, '0'), captureAppId: 0, fallback, focus: 'main' });
+	return decodeClickEnvelope(encoded)!;
+}
+
 test('a retained old group-chat fallback does not open a desktop window', async () => {
 	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
-	const activation = dispatchClick(envelope('action:chatroom:7:8'));
+	const activation = dispatchClick(legacy('action:chatroom:7:8'));
 	await flush();
 	expect(events).toEqual([]);
 	await activation;
 });
 
+test('a retained old library route runs the navigator call it stood for', async () => {
+	await dispatchClick(legacy('steam://nav/games/details/570'));
+	expect(events).toEqual(['nav:0:App:570', 'focus:main']);
+});
+
 test('desktop focus waits for delayed window creation and navigation', async () => {
 	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
-	const activation = dispatchClick(envelope('steam://nav/games/details/570'));
+	const activation = dispatchClick(envelope(app(570)));
 	await flush();
 	await advance(4500);
 	expect(events).toEqual(['url:steam://open/main']);
 	mainWindow();
 	await advance(250);
 	await activation;
-	expect(events).toEqual(['url:steam://open/main', 'url:steam://nav/games/details/570', 'focus:main']);
+	expect(events).toEqual(['url:steam://open/main', 'nav:0:App:570', 'focus:main']);
+});
+
+test('a recreated main window runs the call on its rebuilt navigator', async () => {
+	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
+	// The closed window's navigator still points at its old router.
+	let current: any = { type: 'desktop', App(id: number) { events.push(`stale:App:${id}`); } };
+	Reflect.set(globalThis, 'SteamUIStore', { WindowStore: { GetOverlayInstanceWithFallback: () => ({ Navigator: current }) } });
+	const activation = dispatchClick(envelope(app(570)));
+	await flush();
+	mainWindow();
+	await advance(250);
+	expect(events).toEqual(['url:steam://open/main']);
+	current = { type: 'desktop', App(id: number) { events.push(`nav:0:App:${id}`); } };
+	await advance(250);
+	await activation;
+	expect(events).toEqual(['url:steam://open/main', 'nav:0:App:570', 'focus:main']);
 });
 
 test('a window creation timeout neither navigates nor focuses', async () => {
 	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
-	const activation = dispatchClick(envelope('steam://nav/games/details/570'));
+	const activation = dispatchClick(envelope(app(570)));
 	await flush();
 	await advance(6250);
 	await activation;
@@ -454,18 +481,24 @@ test('a window creation timeout neither navigates nor focuses', async () => {
 
 test('failed desktop action dispatch does not request focus', async () => {
 	navigator = {};
-	await dispatchClick(envelope('action:media'));
+	await dispatchClick(envelope(MEDIA));
 	expect(events).toEqual([]);
 });
 
-for (const route of ['action:media', 'action:screenshot:123', 'action:clip:456', 'action:requestplaytime', 'steam://friends/message/76561198000000000']) {
+for (const route of [
+	MEDIA,
+	{ call: 'Media.Screenshot', args: ['123'] },
+	{ call: 'Media.Clip', args: ['456'] },
+	{ call: 'RequestPlaytimeDialog', args: ['manual'] },
+	chat('76561198000000000'),
+] as NavCall[]) {
 	function dispatchResult(fn: () => Promise<void>) {
 		navigator = { Media: { Grid: fn, Screenshot: fn, Clip: fn }, RequestPlaytimeDialog: fn };
 		openChatDialog = fn;
 		// A running but unfocused game exercises the explicit desktop chat door.
 		sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	}
-	test(`desktop focus waits for ${route} dispatch completion`, async () => {
+	test(`desktop focus waits for ${route.call} dispatch completion`, async () => {
 		let finish: () => void;
 		dispatchResult(() => new Promise<void>((resolve) => { finish = resolve; }));
 		const activation = dispatchClick(envelope(route));
@@ -475,7 +508,7 @@ for (const route of ['action:media', 'action:screenshot:123', 'action:clip:456',
 		await activation;
 		expect(events).toEqual(['focus:main']);
 	});
-	test(`a rejected ${route} does not request focus`, async () => {
+	test(`a rejected ${route.call} does not request focus`, async () => {
 		dispatchResult(() => Promise.reject(new Error('dispatch failed')));
 		await dispatchClick(envelope(route));
 		expect(events).toEqual([]);
@@ -488,7 +521,7 @@ for (const failure of ['throws', 'rejects', 'missing']) {
 			if (failure === 'throws') throw new Error('navigation failed');
 			return Promise.reject(new Error('navigation failed'));
 		};
-		await dispatchClick(envelope('steam://nav/games/details/570'));
+		await dispatchClick(envelope(steamUrl('steam://millennium/settings/updates')));
 		expect(events).toEqual([]);
 	});
 }
@@ -496,7 +529,7 @@ for (const failure of ['throws', 'rejects', 'missing']) {
 test('desktop focus waits for URL dispatch completion', async () => {
 	let finish: () => void;
 	sc.URL.ExecuteSteamURL = () => new Promise<void>((resolve) => { finish = resolve; });
-	const activation = dispatchClick(envelope('steam://nav/games/details/570'));
+	const activation = dispatchClick(envelope(steamUrl('steam://millennium/settings/updates')));
 	await flush();
 	expect(events).toEqual([]);
 	finish!();
@@ -506,7 +539,7 @@ test('desktop focus waits for URL dispatch completion', async () => {
 
 test('a refused URL dispatch does not request focus', async () => {
 	sc.URL.ExecuteSteamURL = () => false;
-	await dispatchClick(envelope('steam://nav/games/details/570'));
+	await dispatchClick(envelope(steamUrl('steam://millennium/settings/updates')));
 	expect(events).toEqual([]);
 });
 
@@ -517,15 +550,15 @@ function routedChatWindow() {
  return win;
 }
 test('desktop chat forwards its resolved target after replay', async () => {
- routedChatWindow(); const click={...envelope('steam://friends/message/76561197960265770'),focus:'chat' as const}; capture(click); await dispatchClick(click); await flush();
+ routedChatWindow(); const click={...envelope(chat('76561197960265770')),focus:'chat' as const}; capture(click); await dispatchClick(click); await flush();
  expect(events).toEqual(['replay','focus:chat']); expect(Buffer.from(focusTargets[0],'base64').toString()).toBe('chat window');
 });
 test('new chat focus waits for its registered container', async () => {
- const click={...envelope('steam://friends/message/76561197960265770'),focus:'chat' as const}; capture(click); await dispatchClick(click); await flush(); expect(events).toEqual(['replay']);
+ const click={...envelope(chat('76561197960265770')),focus:'chat' as const}; capture(click); await dispatchClick(click); await flush(); expect(events).toEqual(['replay']);
  routedChatWindow(); await advance(100); expect(events).toEqual(['replay','focus:chat']);
 });
 test('unresolved chat target times out without raising another dialog', async () => {
- const click={...envelope('steam://friends/message/76561197960265770'),focus:'chat' as const}; capture(click); await dispatchClick(click); await flush(); await advance(4000); expect(events).toEqual(['replay']); expect(intervals.size).toBe(0);
+ const click={...envelope(chat('76561197960265770')),focus:'chat' as const}; capture(click); await dispatchClick(click); await flush(); await advance(4000); expect(events).toEqual(['replay']); expect(intervals.size).toBe(0);
 });
 
 test('a newer chat focus supersedes an older unresolved conversation', async () => {
@@ -537,14 +570,14 @@ test('a newer chat focus supersedes an older unresolved conversation', async () 
   const win={closed:false,document:{title,visibilityState:'visible'}};
   chats.set(id,{container:{m_window:win,BIsClosed:()=>false}}); popups.set(String(id),{m_popup:win});
  }
- const first={...envelope('steam://friends/message/76561197960265770'),focus:'chat' as const}; capture(first); await dispatchClick(first); await flush();
- register(43,'newer chat'); const second={...envelope('steam://friends/message/76561197960265771'),focus:'chat' as const}; capture(second); await dispatchClick(second); await flush();
+ const first={...envelope(chat('76561197960265770')),focus:'chat' as const}; capture(first); await dispatchClick(first); await flush();
+ register(43,'newer chat'); const second={...envelope(chat('76561197960265771')),focus:'chat' as const}; capture(second); await dispatchClick(second); await flush();
  register(42,'older chat'); await advance(100);
  expect(focusTargets.map(value=>Buffer.from(value,'base64').toString())).toEqual(['newer chat']);
 });
 
 test('an overlay replay cancels an earlier pending desktop chat raise', async () => {
- const chat={...envelope('steam://friends/message/76561197960265770'),focus:'chat' as const}; capture(chat); await dispatchClick(chat); await flush();
+ const desktopChat={...envelope(chat('76561197960265770')),focus:'chat' as const}; capture(desktopChat); await dispatchClick(desktopChat); await flush();
  sc.Overlay.GetOverlayBrowserInfo=async()=>[{appID:570}]; focusChanged(570);
  const overlay=envelope(null,570); capture(overlay,'notificationtoasts_uid570-42'); await dispatchClick(overlay); await flush();
  routedChatWindow(); await advance(100);

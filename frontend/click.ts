@@ -5,79 +5,156 @@ export const STEAM_URL_RESOURCE = 'notification';
 
 export type FocusKind = 'chat' | 'main';
 
-/** An overlay door token (routes.ts clientOverlayAction); the envelope carries it as `action:<token>`. */
-export type OverlayAction = 'media' | 'requestplaytime' | `screenshot:${string}` | `clip:${string}`;
+/**
+ * The call Steam's own toast handler makes, described as data so it survives
+ * a Steam restart inside the OS notification. The click bridge runs it on the
+ * navigator of the surface the click lands on (docs/steam-routing.md, catalog).
+ * `call` names the Steam method; every name and argument shape is allowlisted
+ * here, so envelope data can never reach an arbitrary navigator path.
+ *
+ *   App, SteamWeb, Settings, Media.*, RequestPlaytimeDialog  the surface navigator
+ *   ShowFriendChatDialog  FriendsUI chat with the window instance's browserInfo
+ *   ExecuteSteamURL       the desktop client's URL executor (Millennium, unknown types)
+ */
+export type NavCall =
+	| { call: 'App'; args: [number] }
+	| { call: 'SteamWeb'; args: [string] }
+	| { call: 'Settings'; args: [SettingsPage] }
+	| { call: 'Media.Grid'; args: [] }
+	| { call: 'Media.Screenshot'; args: [string] }
+	| { call: 'Media.Clip'; args: [string] }
+	| { call: 'RequestPlaytimeDialog'; args: ['manual'] }
+	| { call: 'ShowFriendChatDialog'; args: [string] }
+	| { call: 'ExecuteSteamURL'; args: [string] };
 
-/** What a click does once exact replay is unavailable, parsed once from the envelope's text. */
-export type ClickFallback =
-	| { kind: 'url'; url: string }
-	| { kind: 'chat'; steamid: string }
-	| { kind: 'chatroom' }
-	| { kind: 'screenshot'; id: string }
-	| { kind: 'clip'; id: string }
-	| { kind: 'media' }
-	| { kind: 'requestplaytime' };
+/** The only settings pages a Steam toast opens: SystemUpdate and HardwareUpdateAvailable. */
+export type SettingsPage = 'System' | 'Controller';
 
 export interface ClickEnvelope {
-	v: 1;
+	v: 2;
 	token: string;
 	/** 0 is the desktop surface; a positive value is the overlay appid. */
 	captureAppId: number;
-	/** A catalog route or action token; null means exact replay only. */
-	fallback: string | null;
+	/** The durable call; null means exact replay only. */
+	call: NavCall | null;
 	/** Desktop window family: controls replay preparation and platform focus. */
 	focus: FocusKind;
 }
 
 const TOKEN = /^[a-f0-9]{32}$/;
 const ENCODED = /^[A-Za-z0-9_-]+$/;
-const ACTION = /^action:(?:media|requestplaytime|screenshot:[A-Za-z0-9_.-]+|clip:[A-Za-z0-9_.-]+|chatroom:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+)$/;
+const MEDIA_ID = /^[A-Za-z0-9_.-]{1,128}$/;
+const STEAMID64 = /^\d{17}$/;
 const MAX_ENCODED_ENVELOPE = 8192;
 const UNSAFE_ROUTE_CHARACTER = /[\p{White_Space}\p{Cc}\p{Cf}]/u;
 
-function fitsClickEnvelope(fallback: string): boolean {
+function fitsClickEnvelope(call: NavCall): boolean {
 	return (
 		encodeClickEnvelope({
-			v: 1,
+			v: 2,
 			token: '0'.repeat(32),
 			captureAppId: 0xffffffff,
-			fallback,
+			call,
 			focus: 'chat',
 		}).length <= MAX_ENCODED_ENVELOPE
 	);
 }
 
-export function validSteamFallback(value: unknown): value is string {
+function boundedUrl(value: unknown, scheme: RegExp): value is string {
 	return (
 		typeof value === 'string' &&
 		value.length > 0 &&
 		value.length <= 4096 &&
-		/^steam:\/\/[A-Za-z0-9]/.test(value) &&
-		!UNSAFE_ROUTE_CHARACTER.test(value) &&
-		fitsClickEnvelope(value)
+		scheme.test(value) &&
+		!UNSAFE_ROUTE_CHARACTER.test(value)
 	);
 }
 
-function validFallback(value: unknown): value is string | null {
-	if (value === null) return true;
-	if (typeof value !== 'string') return false;
-	if (ACTION.test(value)) return fitsClickEnvelope(value);
-	return validSteamFallback(value);
+/** A bounded, whitespace/control-free steam:// URL: ExecuteSteamURL's argument. */
+export function validSteamUrl(value: unknown): value is string {
+	return boundedUrl(value, /^steam:\/\/[A-Za-z0-9]/) && fitsClickEnvelope({ call: 'ExecuteSteamURL', args: [value] });
 }
 
-function validEnvelope(value: unknown): value is ClickEnvelope {
+function validArgs(call: string, args: unknown[]): boolean {
+	const [arg] = args;
+	switch (call) {
+		case 'App':
+			return args.length === 1 && typeof arg === 'number' && Number.isInteger(arg) && arg > 0 && arg <= 0xffffffff;
+		case 'SteamWeb':
+			return args.length === 1 && boundedUrl(arg, /^(?:https?|steam):\/\/[A-Za-z0-9]/);
+		case 'Settings':
+			return args.length === 1 && (arg === 'System' || arg === 'Controller');
+		case 'Media.Grid':
+			return args.length === 0;
+		case 'Media.Screenshot':
+		case 'Media.Clip':
+			return args.length === 1 && typeof arg === 'string' && MEDIA_ID.test(arg);
+		case 'RequestPlaytimeDialog':
+			return args.length === 1 && arg === 'manual';
+		case 'ShowFriendChatDialog':
+			return args.length === 1 && typeof arg === 'string' && STEAMID64.test(arg);
+		case 'ExecuteSteamURL':
+			return args.length === 1 && boundedUrl(arg, /^steam:\/\/[A-Za-z0-9]/);
+		default:
+			return false;
+	}
+}
+
+export function validNavCall(value: unknown): value is NavCall {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
 	const item = value as Record<string, unknown>;
 	return (
-		item.v === 1 &&
-		typeof item.token === 'string' &&
-		TOKEN.test(item.token) &&
-		typeof item.captureAppId === 'number' &&
-		Number.isSafeInteger(item.captureAppId) &&
-		item.captureAppId >= 0 &&
-		validFallback(item.fallback) &&
-		(item.focus === 'chat' || item.focus === 'main')
+		Object.keys(item).length === 2 &&
+		typeof item.call === 'string' &&
+		Array.isArray(item.args) &&
+		validArgs(item.call, item.args) &&
+		fitsClickEnvelope(item as NavCall)
 	);
+}
+
+/**
+ * Version-1 envelopes, still sitting in notification-daemon history, carry
+ * the older steam:// route or action token. Each maps onto the call its
+ * route stood for (docs/steam-routing.md, "Version-1 fallbacks"). Group-chat
+ * tokens and anything unrecognized map to null: no durable action.
+ */
+export function legacyCall(fallback: string): NavCall | null {
+	let call: NavCall | null = null;
+	let match: RegExpExecArray | null;
+	if (fallback === 'action:media') call = { call: 'Media.Grid', args: [] };
+	else if (fallback === 'action:requestplaytime') call = { call: 'RequestPlaytimeDialog', args: ['manual'] };
+	else if ((match = /^action:screenshot:(.+)$/.exec(fallback))) call = { call: 'Media.Screenshot', args: [match[1]] };
+	else if ((match = /^action:clip:(.+)$/.exec(fallback))) call = { call: 'Media.Clip', args: [match[1]] };
+	else if ((match = /^steam:\/\/friends\/message\/(.*)$/.exec(fallback))) call = { call: 'ShowFriendChatDialog', args: [match[1]] };
+	else if ((match = /^steam:\/\/openurl\/(.*)$/.exec(fallback))) call = { call: 'SteamWeb', args: [match[1]] };
+	else if ((match = /^steam:\/\/nav\/games\/details\/(\d+)$/.exec(fallback))) call = { call: 'App', args: [Number(match[1])] };
+	else if (fallback === 'steam://settings/system') call = { call: 'Settings', args: ['System'] };
+	else if (fallback === 'steam://settings/controller') call = { call: 'Settings', args: ['Controller'] };
+	else if (fallback === 'steam://open/main' || fallback.startsWith('steam://millennium/')) call = { call: 'ExecuteSteamURL', args: [fallback] };
+	return validNavCall(call) ? call : null;
+}
+
+function validEnvelope(value: unknown): ClickEnvelope | null {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+	const item = value as Record<string, unknown>;
+	if (
+		typeof item.token !== 'string' ||
+		!TOKEN.test(item.token) ||
+		typeof item.captureAppId !== 'number' ||
+		!Number.isSafeInteger(item.captureAppId) ||
+		item.captureAppId < 0 ||
+		(item.focus !== 'chat' && item.focus !== 'main')
+	) {
+		return null;
+	}
+	const envelope = (call: NavCall | null): ClickEnvelope =>
+		({ v: 2, token: item.token as string, captureAppId: item.captureAppId as number, call, focus: item.focus as FocusKind });
+	if (item.v === 2) return item.call === null ? envelope(null) : validNavCall(item.call) ? envelope(item.call) : null;
+	// Version 1 carried a string; a malformed one still refuses the envelope.
+	if (item.v !== 1) return null;
+	if (item.fallback === null) return envelope(null);
+	if (typeof item.fallback !== 'string' || item.fallback.length > 4096 || UNSAFE_ROUTE_CHARACTER.test(item.fallback)) return null;
+	return envelope(legacyCall(item.fallback));
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -119,8 +196,7 @@ export function decodeClickEnvelope(encoded: string): ClickEnvelope | null {
 		) {
 			return null;
 		}
-		const parsed: unknown = JSON.parse(new TextDecoder().decode(base64ToBytes(encoded)));
-		return validEnvelope(parsed) ? parsed : null;
+		return validEnvelope(JSON.parse(new TextDecoder().decode(base64ToBytes(encoded))));
 	} catch {
 		return null;
 	}
@@ -133,35 +209,23 @@ export function clickEnvelopeFromSteamUrl(url: string): ClickEnvelope | null {
 	return match ? decodeClickEnvelope(match[1]) : null;
 }
 
-/** A validated envelope fallback as a tagged value; null for anything else. */
-export function parseFallback(raw: string | null): ClickFallback | null {
-	if (!raw) return null;
-	if (raw.startsWith('action:')) {
-		if (!ACTION.test(raw)) return null;
-		const token = raw.slice('action:'.length);
-		if (token === 'media' || token === 'requestplaytime') return { kind: token };
-		if (token.startsWith('screenshot:')) return { kind: 'screenshot', id: token.slice('screenshot:'.length) };
-		if (token.startsWith('clip:')) return { kind: 'clip', id: token.slice('clip:'.length) };
-		return { kind: 'chatroom' };
-	}
-	if (!/^steam:\/\/[A-Za-z0-9]/.test(raw)) return null;
-	const chat = /^steam:\/\/friends\/message\/(.*)$/.exec(raw);
-	return chat ? { kind: 'chat', steamid: chat[1] } : { kind: 'url', url: raw };
-}
-
 export type DeliveryMode = 'replay' | 'fallback' | 'none';
 
 /** `replayed` already means the handler ran on its own capture surface. */
 export function deliveryMode(envelope: ClickEnvelope, replayed: boolean): DeliveryMode {
 	if (replayed) return 'replay';
-	return envelope.fallback ? 'fallback' : 'none';
+	return envelope.call ? 'fallback' : 'none';
 }
 
 /** Steam's chat-window notification types, by name so a renumbering cannot drift. */
 const CHAT_TYPES = new Set(['FriendInGame', 'FriendOnline', 'FriendMessage', 'GroupChatMessage', 'IncomingVoiceChat']);
 
-export function focusKindFor(type: number | undefined, fallback: string | null): FocusKind {
+export function focusKindFor(type: number | undefined, call: NavCall | null): FocusKind {
 	if (type !== undefined && CHAT_TYPES.has(NOTIFICATION_TYPE_NAMES[type])) return 'chat';
-	const kind = parseFallback(fallback)?.kind;
-	return kind === 'chat' || kind === 'chatroom' ? 'chat' : 'main';
+	return call?.call === 'ShowFriendChatDialog' ? 'chat' : 'main';
+}
+
+/** The friend a chat call addresses, for platform focus; null for every other call. */
+export function chatSteamId(call: NavCall | null): string | null {
+	return call?.call === 'ShowFriendChatDialog' ? call.args[0] : null;
 }

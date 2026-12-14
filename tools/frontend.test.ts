@@ -33,10 +33,10 @@ const toast: any = toastModule;
 {
 	const token = '00112233445566778899aabbccddeeff';
 	const envelope = {
-		v: 1,
+		v: 2,
 		token,
 		captureAppId: 0,
-		fallback: 'steam://friends/message/76561198000000000',
+		call: { call: 'ShowFriendChatDialog', args: ['76561198000000000'] },
 		focus: 'chat',
 	};
 	const encoded = click.encodeClickEnvelope(envelope);
@@ -79,17 +79,35 @@ const toast: any = toastModule;
 	is('unknown popup is rejected', toast.captureAppIdFromToastName('SP Desktop'), null);
 	is('a replayed handler is the delivery', click.deliveryMode(envelope, true), 'replay');
 	is('no replay chooses the fallback', click.deliveryMode(envelope, false), 'fallback');
-	is('no replay and no fallback does nothing', click.deliveryMode({ ...envelope, fallback: null }, false), 'none');
-	is('friend URL parses to chat', JSON.stringify(click.parseFallback(envelope.fallback)), JSON.stringify({ kind: 'chat', steamid: '76561198000000000' }));
-	is('screenshot action parses with its id', JSON.stringify(click.parseFallback('action:screenshot:abc')), JSON.stringify({ kind: 'screenshot', id: 'abc' }));
-	is('group chat action parses', click.parseFallback('action:chatroom:7:8')?.kind, 'chatroom');
-	is('a Steam URL parses to url', click.parseFallback('steam://nav/games')?.kind, 'url');
-	is('an unknown action is refused', click.parseFallback('action:bogus'), null);
+	is('no replay and no fallback does nothing', click.deliveryMode({ ...envelope, call: null }, false), 'none');
 
-	is('friend messages focus chat', click.focusKindFor(8, envelope.fallback), 'chat');
-	is('friend routes focus chat', click.focusKindFor(999, envelope.fallback), 'chat');
-	is('group-chat actions focus chat', click.focusKindFor(9, 'action:chatroom:7:8'), 'chat');
-	is('achievements focus the main window', click.focusKindFor(5, 'steam://openurl/https://steamcommunity.com/x'), 'main');
+	// Version-1 envelopes in daemon history carry the old route strings; each
+	// maps to the call that route stood for (docs/steam-routing.md).
+	const legacy = (fallback: string | null) => click.decodeClickEnvelope(click.encodeClickEnvelope({ v: 1, token, captureAppId: 0, fallback, focus: 'main' }))?.call;
+	for (const [route, want] of [
+		['steam://friends/message/76561198000000000', { call: 'ShowFriendChatDialog', args: ['76561198000000000'] }],
+		['steam://openurl/https://steamcommunity.com/x', { call: 'SteamWeb', args: ['https://steamcommunity.com/x'] }],
+		['steam://nav/games/details/570', { call: 'App', args: [570] }],
+		['steam://settings/system', { call: 'Settings', args: ['System'] }],
+		['steam://settings/controller', { call: 'Settings', args: ['Controller'] }],
+		['steam://open/main', { call: 'ExecuteSteamURL', args: ['steam://open/main'] }],
+		['steam://millennium/settings/updates', { call: 'ExecuteSteamURL', args: ['steam://millennium/settings/updates'] }],
+		['action:media', { call: 'Media.Grid', args: [] }],
+		['action:screenshot:abc', { call: 'Media.Screenshot', args: ['abc'] }],
+		['action:clip:clip_1', { call: 'Media.Clip', args: ['clip_1'] }],
+		['action:requestplaytime', { call: 'RequestPlaytimeDialog', args: ['manual'] }],
+		['action:chatroom:7:8', null],
+		['steam://settings/account', null],
+		['steam://openurl/file:///etc/passwd', null],
+		[null, null],
+	] as const) {
+		test(`version-1 fallback ${route} decodes to ${JSON.stringify(want)}`, () => { expect(legacy(route)).toEqual(want as any); });
+	}
+
+	is('friend messages focus chat', click.focusKindFor(8, envelope.call), 'chat');
+	is('friend calls focus chat', click.focusKindFor(999, envelope.call), 'chat');
+	is('group chat focuses chat without a call', click.focusKindFor(9, null), 'chat');
+	is('achievements focus the main window', click.focusKindFor(5, { call: 'SteamWeb', args: ['https://steamcommunity.com/x'] }), 'main');
 
 	const tokenA = click.newClickToken();
 	const tokenB = click.newClickToken();
@@ -99,12 +117,19 @@ const toast: any = toastModule;
 	for (const bad of [
 		'',
 		'not-base64',
-		click.encodeClickEnvelope({ ...envelope, v: 2 }),
+		click.encodeClickEnvelope({ ...envelope, v: 3 }),
 		click.encodeClickEnvelope({ ...envelope, token: 'notificationtoasts_10000_desktop' }),
 		click.encodeClickEnvelope({ ...envelope, captureAppId: -1 }),
-		click.encodeClickEnvelope({ ...envelope, fallback: 'file:///etc/passwd' }),
-		click.encodeClickEnvelope({ ...envelope, fallback: 'steam://millennium/settings/\u00a0updates' }),
-		click.encodeClickEnvelope({ ...envelope, fallback: `steam://millennium/${'😀'.repeat(1990)}` }),
+		// Only allowlisted calls with their exact argument shapes.
+		click.encodeClickEnvelope({ ...envelope, call: { call: 'Chat', args: [] } }),
+		click.encodeClickEnvelope({ ...envelope, call: { call: 'constructor', args: [] } }),
+		click.encodeClickEnvelope({ ...envelope, call: { call: 'Settings', args: ['Account'] } }),
+		click.encodeClickEnvelope({ ...envelope, call: { call: 'App', args: ['570'] } }),
+		click.encodeClickEnvelope({ ...envelope, call: { call: 'SteamWeb', args: ['file:///etc/passwd'] } }),
+		click.encodeClickEnvelope({ ...envelope, call: { call: 'SteamWeb', args: ['https://a.example/', 'extra'] } }),
+		click.encodeClickEnvelope({ ...envelope, call: { call: 'ExecuteSteamURL', args: ['steam://millennium/settings/\u00a0updates'] } }),
+		click.encodeClickEnvelope({ ...envelope, call: { call: 'ExecuteSteamURL', args: [`steam://millennium/${'😀'.repeat(1990)}`] } }),
+		click.encodeClickEnvelope({ ...envelope, call: { call: 'App', args: [570], extra: 1 } }),
 		click.encodeClickEnvelope({ ...envelope, focus: 'other' }),
 	]) {
 		is(`malformed click envelope is refused: ${JSON.stringify(bad).slice(0, 50)}`, click.decodeClickEnvelope(bad), null);

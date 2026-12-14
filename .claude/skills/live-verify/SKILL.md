@@ -142,12 +142,12 @@ tools/fire --replay invoke [toast-name]  # invoke a stashed handler, no click
 | `dev-fire: NotificationStore.X is not a function` | wrong test method name |
 | `dev-fire: server notification store not found` | bundle reshuffle — see `steam-update-smoke` |
 | `from-toast ... type=N (Name) source=... fields=...` | extraction worked; check the fields |
-| `toast ... -> {... replayable, fallback, click ...}` | captured replay/fallback envelope and presentation policy sent for delivery |
+| `toast ... -> {... replayable, call, click ...}` | captured replay/durable-call envelope and presentation policy sent for delivery |
 | `toast ... -> {...} (suppressed: ... notifications off)` | the surface toggle kept it off the desktop; not a break |
 | `steam-url: click` then `click-bridge:` | accepted activation reached the bridge; inspect its outcome |
-| `overlay: ... appid=N` | a surface door opened (chat room, screenshot, clip, media, playtime, web page) |
+| `navigator: <type>.<call> appid=N` | the durable call ran on that surface's navigator (`desktop`, `desktopoverlay`, `gamepad`, `gamepadoverlay`); `navigator: chat appid=N` for chat |
 
-Click-path signatures beyond these (stale drops, door failures, the stashed
+Click-path signatures beyond these (stale drops, refused calls, the stashed
 toast context): the vocabulary table in `docs/architecture.md`, "The click
 architecture".
 
