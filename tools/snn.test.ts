@@ -17,6 +17,7 @@ const PRODUCERS = [
 	'frontend/runtime.ts',
 	'frontend/steamurl.ts',
 	'frontend/clickbridge.ts',
+	'frontend/overlay.ts',
 	'frontend/replay.ts',
 	'frontend/devfire.ts',
 	'backend/main.lua',

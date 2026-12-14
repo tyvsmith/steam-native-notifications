@@ -6,18 +6,24 @@ const events: string[] = [];
 const focusTargets: string[] = [];
 let navigator: any;
 let hostFocus: string | Promise<string> = 'unknown';
-const overlayStore = {
-	OnGameOverlayActivateRequested(request: any) { events.push(`overlay:${request.appid}:${request.strDialog}`); },
-	OnSteamURLOpenExternalForPID() {},
-	GetNavigator() { return navigator; },
-};
+let openChatDialog: (browserInfo: any) => unknown;
+// Steam's window store: appid 0, or a game without an overlay, is the main window.
+function installSteamUI() {
+	Reflect.set(globalThis, 'SteamUIStore', { MainInstanceUIMode: 7, WindowStore: {
+		GetOverlayInstanceWithFallback: (appid: number) => ({
+			params: { browserInfo: { appid } },
+			Navigator: { Settings() { events.push(`overlay:${appid}:settings`); }, ...navigator },
+			NavigateToSteamWeb(url: string) { events.push(`overlay:${appid}:${url}`); },
+		}),
+	} });
+	Reflect.set(globalThis, 'g_FriendsUIApp', { FriendStore: { GetFriend: () => ({ OpenChatDialog: (info: any) => openChatDialog(info) }) } });
+}
 mock.module('millennium', () => ({
 	ffi: (name: string) => async (value: string, target: string) => {
 		if (name === 'FocusSteam') { events.push(`focus:${value}`); focusTargets.push(target); }
 		if (name === 'GameHostFocus') return hostFocus;
 		return '';
 	},
-	findModuleExport: (predicate: (value: unknown) => boolean) => predicate(overlayStore) ? overlayStore : undefined,
 }));
 
 const { dispatchClick } = await import('../frontend/clickbridge');
@@ -67,7 +73,6 @@ async function advance(ms: number) {
 beforeEach(() => {
 	events.length = 0;
 	focusTargets.length = 0;
-	Reflect.set(globalThis, 'g_FriendsUIApp', undefined);
 	hostFocus = 'unknown';
 	intervals = new Map();
 	now = 100000;
@@ -85,7 +90,8 @@ beforeEach(() => {
 	trackOverlayFocus();
 	focusChanged(0);
 	navigator = { Media: { Grid() { events.push('media'); } } };
-	overlayStore.OnGameOverlayActivateRequested = (request: any) => { events.push(`overlay:${request.appid}:${request.strDialog}`); };
+	openChatDialog = (info: any) => { events.push(`overlay:${info.appid}:chat`); };
+	installSteamUI();
 	mainWindow();
 });
 
@@ -442,7 +448,7 @@ test('failed desktop action dispatch does not request focus', async () => {
 for (const route of ['action:media', 'action:screenshot:123', 'action:clip:456', 'action:requestplaytime', 'steam://friends/message/76561198000000000']) {
 	function dispatchResult(fn: () => Promise<void>) {
 		navigator = { Media: { Grid: fn, Screenshot: fn, Clip: fn }, RequestPlaytimeDialog: fn };
-		overlayStore.OnGameOverlayActivateRequested = fn;
+		openChatDialog = fn;
 		// A running but unfocused game exercises the explicit desktop chat door.
 		sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	}

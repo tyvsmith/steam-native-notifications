@@ -154,25 +154,26 @@ driven from inside the shared JS context, through these doors (all verified
 live 2026-08-29, and all minified surfaces that reshuffle across builds):
 
 - **Activate-overlay ingestion**: the store registering
-  `SteamClient.Overlay.RegisterForActivateOverlayRequests` (found by webpack
-  export search for `OnGameOverlayActivateRequested` +
-  `OnSteamURLOpenExternalForPID`). `OnGameOverlayActivateRequested` with
-  `bWebPage: true` routes into the overlay navigator
-  (`RouteNavigateToSteamWeb` → `GetInstanceForAppID(appid).NavigateToSteamWeb`);
-  the request shape is the one the bundle's own `steam://openexternalforpid`
-  parser builds. With `bWebPage: false`, `strDialog` names an SDK
-  ActivateGameOverlay dialog: `"settings"` is hard-wired to
-  `Settings("System")` (exactly where Steam's own in-game SystemUpdate AND
-  HardwareUpdate clicks land), `"chat"` with `steamidTarget` opens the 1:1
-  chat. `appid: 0` resolves the *desktop* instance through the same
-  `GetInstanceForAppID`, so one door serves both surfaces.
-- **The per-surface navigator**: `store.GetNavigator({ unRequestingAppID })`
-  yields the surface's navigator for what the ingestion has no case for:
+  `SteamClient.Overlay.RegisterForActivateOverlayRequests`. Since the
+  December 2026 client it is a module-scope instance, not an export, so the
+  plugin repeats its calls on `window.SteamUIStore`. Each surface is
+  `WindowStore.GetOverlayInstanceWithFallback(appid, 0)`; appid 0 falls back
+  to the main window, so one door serves both surfaces. The store ignores
+  requests unless `MainInstanceUIMode` is 7 (desktop) or 4 (Big Picture).
+  A web page is `instance.NavigateToSteamWeb(url)` (Big Picture queues it on
+  the store's private dialog list instead). `"settings"` is hard-wired to
+  `Navigator.Settings("System")` (exactly where Steam's own in-game
+  SystemUpdate AND HardwareUpdate clicks land). `"chat"` is
+  `g_FriendsUIApp.FriendStore.GetFriend(account)?.OpenChatDialog(
+  instance.params.browserInfo)` outside Big Picture; Big Picture opens the
+  Quick Access menu through a store the plugin cannot reach.
+- **The per-surface navigator**: `instance.Navigator` yields the surface's
+  navigator for what the ingestion has no case for:
   `Media.Screenshot({state:{id}})`, `Media.Clip({state:{id}})`,
   `Media.Grid()`, `RequestPlaytimeDialog("manual")` — each the call Steam's
-  own toast click makes. The appid-0 ingestion cannot render
-  `requestplaytime`; the navigator door is the one that works on both
-  surfaces.
+  own toast click makes. The overlay navigator's `RequestPlaytimeDialog`
+  queues a modal `requestplaytime` on the store's private dialog list, so the
+  navigator door works on both surfaces.
 - **The FriendsUI dispatcher** (export search for `ShowChatRoomGroupDialog` +
   `ShowFriendChatDialog`): `ShowChatRoomGroupDialog(browserInfo,
   chat_group_id, chat_id)` is Steam's own GroupChatMessage click; no URL

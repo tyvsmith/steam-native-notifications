@@ -1,23 +1,19 @@
-import { findModuleExport } from 'millennium';
 import { gameHostFocus, type HostFocus } from './backend';
 import { dlog, safeJson } from './log';
 
 /**
- * The in-game overlay's web-page door, verified live 2026-08-29 (a synthetic
- * request opened the overlay browser on the gifts page in Helldivers 2).
+ * The in-game overlay's doors, verified live 2026-08-29 (a synthetic request
+ * opened the overlay browser on the gifts page in Helldivers 2).
  *
  * No external steam:// URL reaches the overlay browser: the documented
  * steam://overlay command is gone from current binaries, and an externally
  * invoked steam://openexternalforpid never reaches its JS handler -- the
  * client raises its main window over the game instead. The overlay is driven
- * from THIS context: one store registers
- * SteamClient.Overlay.RegisterForActivateOverlayRequests and its
- * OnGameOverlayActivateRequested routes web-page requests into the overlay
- * navigator (RouteNavigateToSteamWeb -> GetInstanceForAppID(...).
- * NavigateToSteamWeb). The request shape below is the one the bundle's own
- * steam://openexternalforpid parser builds.
+ * from THIS context. Steam's activate-overlay store
+ * (SteamClient.Overlay.RegisterForActivateOverlayRequests) is a thin layer
+ * over window.SteamUIStore, and since the December 2026 client it is no
+ * longer a module export, so these doors repeat its calls on SteamUIStore.
  */
-let overlayStore: any;
 
 /**
  * Live game-focus state, from the client's own signal. Steam places toasts by
@@ -40,25 +36,6 @@ export function trackOverlayFocus(): void {
 	} catch (e) {
 		dlog(`overlay focus tracking failed: (enable verboseDiagnostics for details)`, () => `overlay focus tracking failed: ${(e as Error)?.message ?? e}`);
 	}
-}
-
-export function findOverlayStore(): any {
-	if (overlayStore) return overlayStore;
-	try {
-		overlayStore = findModuleExport((e: any) => {
-			try {
-				return (
-					typeof e?.OnGameOverlayActivateRequested === 'function' &&
-					typeof e?.OnSteamURLOpenExternalForPID === 'function'
-				);
-			} catch {
-				return false;
-			}
-		});
-	} catch (e) {
-		dlog(`overlay store lookup failed: (enable verboseDiagnostics for details)`, () => `overlay store lookup failed: ${(e as Error)?.message ?? e}`);
-	}
-	return overlayStore;
 }
 
 /**
@@ -95,91 +72,40 @@ export async function currentClickSurface(): Promise<{ runningAppId: number | nu
 	}
 }
 
-async function sendOverlayRequest(appid: number, bWebPage: boolean, strDialog: string, steamidTarget: string = '0'): Promise<boolean> {
-	const store = findOverlayStore();
-	if (!store) return false;
-	const request = {
-		unRequestingAppID: appid,
-		appid,
-		bWebPage,
-		strDialog,
-		eWebPageMode: 0 /* Default: non-modal, RouteNavigateToSteamWeb */,
-		steamidTarget,
-		eFlag: 0 /* OverlayToStoreFlag_None */,
-		strConnectString: '',
-	};
-	dlog(`overlay: open appid=${appid}`, () => `overlay: open appid=${appid} ${safeJson(strDialog)} target=${steamidTarget}`);
-	return (await store.OnGameOverlayActivateRequested(request)) !== false;
-}
+const MISSING = Symbol('missing Steam method');
 
 /**
- * Open a 1:1 chat in the game's overlay -- the ingestion's "chat" case, i.e.
- * the SDK's ActivateGameOverlayToUser("chat", steamid). Needed because an
- * external steam://friends/message URL lets the client pick the surface, and
- * it picks the overlay whenever a game is running, focused or not.
+ * Run one door on a surface's window instance, the way the activate-overlay
+ * store does: WindowStore.GetOverlayInstanceWithFallback(appid, 0), where
+ * appid 0 (or a game without an overlay) falls back to the main window.
+ * `gated` applies the store's own refusal outside desktop (7) and Big
+ * Picture (4) UI modes. Every refusal and throw is logged under `label`.
  */
-export function openChatInOverlay(appid: number, steamid64: string): Promise<boolean> {
-	return sendOverlayRequest(appid, false, 'chat', steamid64);
-}
-
-/**
- * Open a 1:1 chat on the DESKTOP explicitly: the same ingestion case with
- * appid 0, whose GetInstanceForAppID resolves the desktop instance. Used when
- * a game is running but unfocused -- the external friends/message URL would
- * open the overlay chat invisibly.
- *
- * Steam's December 2026 client stopped exporting the overlay store, so when it
- * is unreachable the friends UI opens the chat in the desktop browser context,
- * the {m_unPID: 0, m_nBrowserID: -1} Steam restores when an overlay closes.
- */
-export async function openChatOnDesktop(steamid64: string): Promise<boolean> {
-	if (findOverlayStore()) return sendOverlayRequest(0, false, 'chat', steamid64);
+async function withInstance(
+	appid: number,
+	label: string,
+	gated: boolean,
+	fn: (instance: any, uiMode: unknown) => unknown,
+): Promise<boolean> {
 	try {
-		const account = BigInt(steamid64) - 76561197960265728n;
-		const app: any = Reflect.get(globalThis, 'g_FriendsUIApp');
-		if (account <= 0n || account > 0xffffffffn || typeof app?.ShowFriendChatDialog !== 'function') {
-			dlog('click-bridge: desktop chat unavailable');
+		const ui: any = Reflect.get(globalThis, 'SteamUIStore');
+		if (typeof ui?.WindowStore?.GetOverlayInstanceWithFallback !== 'function') {
+			dlog(`overlay: ${label} refused: SteamUIStore unavailable`);
 			return false;
 		}
-		dlog('click-bridge: desktop chat via friends UI');
-		app.ShowFriendChatDialog({ m_unPID: 0, m_nBrowserID: -1 }, Number(account));
-		return true;
-	} catch (e) {
-		dlog(`click-bridge: desktop chat failed: (enable verboseDiagnostics for details)`, () => `click-bridge: desktop chat failed: ${(e as Error)?.message ?? e}`);
-		return false;
-	}
-}
-
-/** Open a web page in the running game's overlay browser. */
-export function openInOverlay(appid: number, url: string): Promise<boolean> {
-	return sendOverlayRequest(appid, true, url);
-}
-
-/**
- * Open one of the handler's named dialogs in the overlay -- the SDK's
- * ActivateGameOverlay vocabulary ("settings", "friends", "community",
- * "requestplaytime", ...). Note "settings" is hard-wired to
- * Settings("System") in the handler, which is exactly where a SystemUpdate
- * click goes.
- */
-export function openDialogInOverlay(appid: number, dialog: string): Promise<boolean> {
-	return sendOverlayRequest(appid, false, dialog);
-}
-
-/**
- * Run one door on a surface's navigator: the desktop one (appid 0) acts in
- * the main window, an overlay one in that game's overlay. A missing method
- * or a throw is logged once under `label` and answers false.
- */
-const MISSING = Symbol('missing navigator method');
-
-async function withNavigator(appid: number, label: string, fn: (nav: any) => unknown): Promise<boolean> {
-	const store = findOverlayStore();
-	if (!store) return false;
-	try {
-		const result = fn(store.GetNavigator({ unRequestingAppID: appid }));
+		const uiMode: unknown = ui.MainInstanceUIMode;
+		if (gated && uiMode !== 7 && uiMode !== 4) {
+			dlog(`overlay: ${label} refused: ui mode ${safeJson(uiMode)}`);
+			return false;
+		}
+		const instance = ui.WindowStore.GetOverlayInstanceWithFallback(appid, 0);
+		if (!instance) {
+			dlog(`overlay: ${label} refused: no window instance for appid=${appid}`);
+			return false;
+		}
+		const result = fn(instance, uiMode);
 		if (result === MISSING) {
-			dlog(`overlay: navigator has no ${label}`);
+			dlog(`overlay: ${label} unavailable`);
 			return false;
 		}
 		return (await result) !== false;
@@ -189,11 +115,103 @@ async function withNavigator(appid: number, label: string, fn: (nav: any) => unk
 	}
 }
 
+/** Steam's own test for its Big Picture navigators. */
+function isGamepadNavigator(nav: any): boolean {
+	return nav?.type === 'gamepad' || nav?.type === 'gamepadoverlay';
+}
+
+/**
+ * The store's "chat" case: jF.ShowFriendChatDialog(instance, steamid), which
+ * outside Big Picture is FriendStore.GetFriend(account)?.OpenChatDialog(
+ * instance.params.browserInfo). Big Picture opens the Quick Access menu
+ * through a store the plugin cannot reach, so it is refused.
+ */
+function openChat(appid: number, steamid64: string): Promise<boolean> {
+	return withInstance(appid, 'chat', true, (instance) => {
+		const account = BigInt(steamid64) - 76561197960265728n;
+		if (account <= 0n || account > 0xffffffffn) {
+			dlog('overlay: chat refused: not an individual account');
+			return false;
+		}
+		if (isGamepadNavigator(instance.Navigator)) {
+			dlog('overlay: chat refused: Big Picture opens it in the Quick Access menu');
+			return false;
+		}
+		const app: any = Reflect.get(globalThis, 'g_FriendsUIApp');
+		const friend = app?.FriendStore?.GetFriend?.(Number(account));
+		if (typeof friend?.OpenChatDialog !== 'function') return MISSING;
+		dlog(`overlay: chat appid=${appid}`);
+		// A blocked friend opens the profile instead and answers null.
+		return friend.OpenChatDialog(instance.params.browserInfo);
+	});
+}
+
+/**
+ * Open a 1:1 chat in the game's overlay -- the ingestion's "chat" case, i.e.
+ * the SDK's ActivateGameOverlayToUser("chat", steamid). Needed because an
+ * external steam://friends/message URL lets the client pick the surface, and
+ * it picks the overlay whenever a game is running, focused or not.
+ */
+export function openChatInOverlay(appid: number, steamid64: string): Promise<boolean> {
+	return openChat(appid, steamid64);
+}
+
+/**
+ * Open a 1:1 chat on the DESKTOP explicitly: the same case with appid 0,
+ * which resolves the main window instance. Used when a game is running but
+ * unfocused -- the external friends/message URL would open the overlay chat
+ * invisibly.
+ */
+export function openChatOnDesktop(steamid64: string): Promise<boolean> {
+	return openChat(0, steamid64);
+}
+
+/**
+ * Open a web page in the running game's overlay browser: the store's
+ * AddWebPageRequest for a non-modal page, RouteNavigateToSteamWeb ->
+ * instance.NavigateToSteamWeb(url). Big Picture queues the page on the
+ * store's private dialog list instead, so it is refused.
+ */
+export function openInOverlay(appid: number, url: string): Promise<boolean> {
+	return withInstance(appid, 'web page', true, (instance, uiMode) => {
+		if (uiMode === 4) {
+			dlog('overlay: web page refused: Big Picture queues it on a private list');
+			return false;
+		}
+		if (typeof instance.NavigateToSteamWeb !== 'function') return MISSING;
+		dlog(`overlay: open appid=${appid}`, () => `overlay: open appid=${appid} ${safeJson(url)}`);
+		return instance.NavigateToSteamWeb(url);
+	});
+}
+
+/**
+ * The store's "settings" case, hard-wired to Settings("System") on the
+ * surface's navigator -- exactly where a SystemUpdate click goes in-game.
+ */
+export function openSettingsInOverlay(appid: number): Promise<boolean> {
+	return withInstance(appid, 'Settings', true, (instance) => {
+		const nav = instance.Navigator;
+		if (typeof nav?.Settings !== 'function') return MISSING;
+		dlog(`overlay: settings appid=${appid}`);
+		return nav.Settings('System');
+	});
+}
+
+/**
+ * Run one door on a surface's navigator: the desktop one (appid 0) acts in
+ * the main window, an overlay one in that game's overlay. Steam calls these
+ * directly from its toasts, without the activate-overlay UI-mode gate.
+ */
+function withNavigator(appid: number, label: string, fn: (nav: any) => unknown): Promise<boolean> {
+	return withInstance(appid, label, false, (instance) => fn(instance.Navigator));
+}
+
 /**
  * The playtime request dialog, the way Steam's own toast click opens it:
  * navigator.RequestPlaytimeDialog("manual"). Each surface's navigator does
  * the right thing -- the desktop one shows the main-window dialog, the
- * overlay one routes through the activate-overlay request list.
+ * overlay one queues a modal "requestplaytime" on the activate-overlay
+ * store's private dialog list (AddWebPageRequest), which nothing else reaches.
  */
 export function openPlaytimeDialog(appid: number): Promise<boolean> {
 	return withNavigator(appid, 'RequestPlaytimeDialog', (nav) => {

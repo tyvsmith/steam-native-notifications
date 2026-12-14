@@ -9,11 +9,11 @@ import {
 	openChatInOverlay,
 	openChatOnDesktop,
 	openClipInOverlay,
-	openDialogInOverlay,
 	openInOverlay,
 	openMediaInOverlay,
 	openPlaytimeDialog,
 	openScreenshotInOverlay,
+	openSettingsInOverlay,
 	currentClickSurface,
 } from './overlay';
 
@@ -97,10 +97,9 @@ async function runAction(appid: number, action: ActionFallback): Promise<boolean
 		case 'screenshot': opened = await openScreenshotInOverlay(appid, action.id); break;
 		case 'clip': opened = await openClipInOverlay(appid, action.id); break;
 		case 'media': opened = await openMediaInOverlay(appid); break;
-		// The overlay renders this through the ingestion's dialog-request
-		// list; the desktop has no container for it and uses the navigator
-		// door instead. Both observed.
-		case 'requestplaytime': opened = await (appid === 0 ? openPlaytimeDialog(0) : openDialogInOverlay(appid, 'requestplaytime'));
+		// Steam's toast calls the navigator on both surfaces; the overlay one
+		// queues the dialog on the activate-overlay store's private list.
+		case 'requestplaytime': opened = await openPlaytimeDialog(appid);
 	}
 	if (!opened) dlog(`click-bridge: ${appid === 0 ? 'desktop' : 'overlay'} door failed`);
 	return opened;
@@ -137,7 +136,7 @@ async function dispatchUrl(focusedAppId: number, route: string): Promise<boolean
 	if (route.startsWith(OPENURL_PREFIX)) {
 		opened = await openInOverlay(focusedAppId, route.slice(OPENURL_PREFIX.length));
 	} else if (OVERLAY_SETTINGS_ROUTES.has(route)) {
-		opened = await openDialogInOverlay(focusedAppId, 'settings');
+		opened = await openSettingsInOverlay(focusedAppId);
 	} else if (route.startsWith('steam://nav/')) {
 		dlog('click-bridge: inert in-game, mirrors Steam', () => `click-bridge: inert in-game, mirrors Steam: ${route}`);
 		return true;
