@@ -70,9 +70,27 @@ function boundedUrl(value: unknown, scheme: RegExp): value is string {
 	);
 }
 
-/** A bounded, whitespace/control-free steam:// URL: ExecuteSteamURL's argument. */
+/**
+ * ExecuteSteamURL runs only what the plugin emits: the neutral main window and
+ * Millennium's own steam://millennium/ routes (docs/steam-routing.md).
+ */
+const EXECUTABLE_STEAM_URL = /^steam:\/\/(?:open\/main|millennium\/[A-Za-z0-9_\-/]+)$/;
+
+/**
+ * SteamWeb takes http(s) pages, plus only the steam:// destinations seen in
+ * Steam's toast handlers (`steam://open/apprunningcontrols`) and server body
+ * links (`steam://open/main`, `steam://store/<appid>`).
+ */
+const STEAMWEB_URL = /^(?:https?:\/\/[A-Za-z0-9]|steam:\/\/(?:open\/(?:main|apprunningcontrols)|store\/\d{1,10}\/?)$)/;
+
+/** A Millennium destination ExecuteSteamURL may run. */
 export function validSteamUrl(value: unknown): value is string {
-	return boundedUrl(value, /^steam:\/\/[A-Za-z0-9]/) && fitsClickEnvelope({ call: 'ExecuteSteamURL', args: [value] });
+	return boundedUrl(value, EXECUTABLE_STEAM_URL) && fitsClickEnvelope({ call: 'ExecuteSteamURL', args: [value] });
+}
+
+/** A URL SteamWeb may open; routes.ts and version-1 decoding share it. */
+export function validSteamWebUrl(value: unknown): value is string {
+	return boundedUrl(value, STEAMWEB_URL);
 }
 
 function validArgs(call: string, args: unknown[]): boolean {
@@ -81,7 +99,7 @@ function validArgs(call: string, args: unknown[]): boolean {
 		case 'App':
 			return args.length === 1 && typeof arg === 'number' && Number.isInteger(arg) && arg > 0 && arg <= 0xffffffff;
 		case 'SteamWeb':
-			return args.length === 1 && boundedUrl(arg, /^(?:https?|steam):\/\/[A-Za-z0-9]/);
+			return args.length === 1 && validSteamWebUrl(arg);
 		case 'Settings':
 			return args.length === 1 && (arg === 'System' || arg === 'Controller');
 		case 'Media.Grid':
@@ -94,7 +112,7 @@ function validArgs(call: string, args: unknown[]): boolean {
 		case 'ShowFriendChatDialog':
 			return args.length === 1 && typeof arg === 'string' && STEAMID64.test(arg);
 		case 'ExecuteSteamURL':
-			return args.length === 1 && boundedUrl(arg, /^steam:\/\/[A-Za-z0-9]/);
+			return args.length === 1 && boundedUrl(arg, EXECUTABLE_STEAM_URL);
 		default:
 			return false;
 	}
@@ -110,6 +128,23 @@ export function validNavCall(value: unknown): value is NavCall {
 		validArgs(item.call, item.args) &&
 		fitsClickEnvelope(item as NavCall)
 	);
+}
+
+/**
+ * The canonical click URL for one capture. An invalid call would make the
+ * whole envelope undecodable, replay token included, so only the call is
+ * dropped; `dropped` names its method, without arguments, for the log.
+ */
+export function clickUrlFor(
+	token: string,
+	captureAppId: number,
+	call: NavCall | null,
+	type: number | undefined,
+): { url: string; dropped: string | null } {
+	const dropped = call === null || validNavCall(call) ? null : String((call as { call?: unknown }).call).slice(0, 40);
+	const kept = dropped === null ? call : null;
+	const url = steamNotificationUrl(encodeClickEnvelope({ v: 2, token, captureAppId, call: kept, focus: focusKindFor(type, kept) }));
+	return { url, dropped };
 }
 
 /**
@@ -130,7 +165,9 @@ export function legacyCall(fallback: string): NavCall | null {
 	else if ((match = /^steam:\/\/nav\/games\/details\/(\d+)$/.exec(fallback))) call = { call: 'App', args: [Number(match[1])] };
 	else if (fallback === 'steam://settings/system') call = { call: 'Settings', args: ['System'] };
 	else if (fallback === 'steam://settings/controller') call = { call: 'Settings', args: ['Controller'] };
-	else if (fallback === 'steam://open/main' || fallback.startsWith('steam://millennium/')) call = { call: 'ExecuteSteamURL', args: [fallback] };
+	else if (EXECUTABLE_STEAM_URL.test(fallback)) call = { call: 'ExecuteSteamURL', args: [fallback] };
+	// A server body link was passed through raw; it is what SteamWeb now gets.
+	else if (fallback.startsWith('steam://')) call = { call: 'SteamWeb', args: [fallback] };
 	return validNavCall(call) ? call : null;
 }
 

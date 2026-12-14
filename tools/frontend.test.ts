@@ -96,7 +96,10 @@ const toast: any = toastModule;
 		['action:screenshot:abc', { call: 'Media.Screenshot', args: ['abc'] }],
 		['action:clip:clip_1', { call: 'Media.Clip', args: ['clip_1'] }],
 		['action:requestplaytime', { call: 'RequestPlaytimeDialog', args: ['manual'] }],
+		['steam://store/570', { call: 'SteamWeb', args: ['steam://store/570'] }],
 		['action:chatroom:7:8', null],
+		['steam://flushconfig', null],
+		['steam://millennium/../x', null],
 		['steam://settings/account', null],
 		['steam://openurl/file:///etc/passwd', null],
 		[null, null],
@@ -108,6 +111,12 @@ const toast: any = toastModule;
 	is('friend calls focus chat', click.focusKindFor(999, envelope.call), 'chat');
 	is('group chat focuses chat without a call', click.focusKindFor(9, null), 'chat');
 	is('achievements focus the main window', click.focusKindFor(5, { call: 'SteamWeb', args: ['https://steamcommunity.com/x'] }), 'main');
+
+	const oversized = { call: 'SteamWeb', args: [`https://store.steampowered.com/${'a'.repeat(5000)}`] };
+	const built = click.clickUrlFor(token, 0, oversized, 6);
+	is('an invalid generated call is named for the log', built.dropped, 'SteamWeb');
+	is('an invalid generated call keeps the replay token',
+		JSON.stringify(click.clickEnvelopeFromSteamUrl(built.url)), JSON.stringify({ v: 2, token, captureAppId: 0, call: null, focus: 'main' }));
 
 	const tokenA = click.newClickToken();
 	const tokenB = click.newClickToken();
@@ -125,6 +134,13 @@ const toast: any = toastModule;
 		click.encodeClickEnvelope({ ...envelope, call: { call: 'constructor', args: [] } }),
 		click.encodeClickEnvelope({ ...envelope, call: { call: 'Settings', args: ['Account'] } }),
 		click.encodeClickEnvelope({ ...envelope, call: { call: 'App', args: ['570'] } }),
+		click.encodeClickEnvelope({ ...envelope, call: { call: 'App', args: [0] } }),
+		click.encodeClickEnvelope({ ...envelope, call: { call: 'App', args: [4294967296] } }),
+		// The URL policy: SteamWeb and ExecuteSteamURL take only observed destinations.
+		click.encodeClickEnvelope({ ...envelope, call: { call: 'SteamWeb', args: ['steam://flushconfig'] } }),
+		click.encodeClickEnvelope({ ...envelope, call: { call: 'SteamWeb', args: ['steam://millennium/settings/updates'] } }),
+		click.encodeClickEnvelope({ ...envelope, call: { call: 'ExecuteSteamURL', args: ['steam://nav/games/details/570'] } }),
+		click.encodeClickEnvelope({ ...envelope, call: { call: 'ExecuteSteamURL', args: ['steam://open/console'] } }),
 		click.encodeClickEnvelope({ ...envelope, call: { call: 'SteamWeb', args: ['file:///etc/passwd'] } }),
 		click.encodeClickEnvelope({ ...envelope, call: { call: 'SteamWeb', args: ['https://a.example/', 'extra'] } }),
 		click.encodeClickEnvelope({ ...envelope, call: { call: 'ExecuteSteamURL', args: ['steam://millennium/settings/\u00a0updates'] } }),

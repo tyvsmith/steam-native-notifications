@@ -1,4 +1,4 @@
-import type { NavCall } from './click';
+import { validSteamWebUrl, type NavCall } from './click';
 import { resolveUrl } from './urlstore';
 import { myProfilePath } from './identity';
 import { NOTIFICATION_TYPE_NAMES } from './generated/notifications';
@@ -26,10 +26,10 @@ export type PbValue = number | bigint | string;
  * `SteamWeb(url)` on the clicked surface's navigator: what Steam's web-bound
  * toasts call (`Rk`/`Bk` -> `Dk().SteamWeb`). Steam's desktop navigator runs a
  * steam:// argument as a Steam URL and opens anything else as a page; only
- * http(s) and steam:// qualify here.
+ * http(s) and the observed steam:// destinations qualify (click.ts).
  */
 function steamWeb(url: string | null | undefined): NavCall | null {
-	if (!url || typeof url !== 'string' || !/^(?:https?|steam):\/\//.test(url)) return null;
+	if (!validSteamWebUrl(url)) return null;
 	return { call: 'SteamWeb', args: [url] };
 }
 

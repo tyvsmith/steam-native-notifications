@@ -1,6 +1,6 @@
 import { dismissalFromTree } from './dismiss';
 import { notify } from './backend';
-import { encodeClickEnvelope, focusKindFor, newClickToken, steamNotificationUrl, type NavCall } from './click';
+import { clickUrlFor, newClickToken, type NavCall } from './click';
 import { typeName } from './generated/notifications';
 import { steamId } from './identity';
 import { notificationFromTree, type DecodedNotification } from './notification';
@@ -156,7 +156,7 @@ async function deliverToast(win: Window, toast: Toast, text: string): Promise<vo
 		dlog(`from-toast ${name} failed: (enable verboseDiagnostics for details)`, () => `from-toast ${name} failed: ${(e as Error)?.message ?? e}`);
 		call = null;
 	}
-	// Capture the handler before any await: Steam may unmount this popup while
+// Capture the handler before any await: Steam may unmount this popup while
 	// settings or the backend are answering. A toast painted before the first
 	// settings load stashes early, then waits so the loaded settings decide.
 	const token = newClickToken();
@@ -181,13 +181,9 @@ async function deliverToast(win: Window, toast: Toast, text: string): Promise<vo
 		try {
 			replayable = stashed ?? stash();
 			if (captureAppId !== null && (replayable || call)) {
-				clickUrl = steamNotificationUrl(encodeClickEnvelope({
-					v: 2,
-					token,
-					captureAppId,
-					call,
-					focus: focusKindFor(type, call),
-				}));
+				const built = clickUrlFor(token, captureAppId, call, type);
+				if (built.dropped !== null) dlog(`click-bridge: durable call dropped for ${name}: invalid ${built.dropped}`);
+				clickUrl = built.url;
 			}
 		} catch (e) {
 			dlog(`click envelope failed for ${name}: (enable verboseDiagnostics for details)`, () => `click envelope failed for ${name}: ${(e as Error)?.message ?? e}`);
