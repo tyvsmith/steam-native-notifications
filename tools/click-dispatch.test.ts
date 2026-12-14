@@ -21,10 +21,13 @@ function surface(appid: number) {
 	};
 }
 function installSteamUI() {
-	Reflect.set(globalThis, 'SteamUIStore', { WindowStore: {
+	const store = {
 		get MainWindowInstance() { return surface(0); },
-		GetOverlayInstance: (appid: number) => surface(appid),
-	} });
+		GetOverlayInstance: (appid: number): any => surface(appid),
+		// Steam's real fallback: a missing overlay answers the main window.
+		GetOverlayInstanceWithFallback: (appid: number) => store.GetOverlayInstance(appid) ?? surface(0),
+	};
+	Reflect.set(globalThis, 'SteamUIStore', { WindowStore: store });
 	Reflect.set(globalThis, 'g_FriendsUIApp', { FriendStore: { GetFriend: (account: number) => ({ OpenChatDialog: (info: any) => openChatDialog(info, account) }) } });
 }
 
@@ -354,7 +357,7 @@ test('several running games use the positively focused overlay', async () => {
 test('Big Picture opens in-game web pages, settings and media the way Steam does', async () => {
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	focusChanged(570);
-		// Its Media.Grid reads e.state without a guard.
+	// Its Media.Grid reads e.state without a guard.
 	navigator = { type: 'gamepad', SteamWeb(url: string) { events.push(`nav:${url}`); }, Media: { Grid(e: any) { events.push(`media:${typeof e.state}`); } } };
 	await dispatchClick(envelope(web('https://steamcommunity.com/example')));
 	await dispatchClick(envelope({ call: 'Settings', args: ['Controller'] }));
@@ -533,6 +536,15 @@ test('a recreated main window whose navigator is never rebuilt refuses the click
 	await advance(6000);
 	await activation;
 	expect(events).toEqual(['url:steam://open/main']);
+});
+
+test('a closed main instance window with no popup reopens the main window', async () => {
+	Reflect.set(globalThis, 'g_PopupManager', { m_mapPopups: new Map() });
+	const ui = Reflect.get(globalThis, 'SteamUIStore');
+	Object.defineProperty(ui.WindowStore, 'MainWindowInstance', { get: () => ({ ...surface(0), BrowserWindow: { closed: true } }) });
+	void dispatchClick(envelope(app(570)));
+	await flush();
+	expect(events[0]).toBe('url:steam://open/main');
 });
 
 test('the Big Picture main window counts as open', async () => {

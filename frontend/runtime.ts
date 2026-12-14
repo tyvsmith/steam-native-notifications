@@ -156,7 +156,7 @@ async function deliverToast(win: Window, toast: Toast, text: string): Promise<vo
 		dlog(`from-toast ${name} failed: (enable verboseDiagnostics for details)`, () => `from-toast ${name} failed: ${(e as Error)?.message ?? e}`);
 		call = null;
 	}
-// Capture the handler before any await: Steam may unmount this popup while
+	// Capture the handler before any await: Steam may unmount this popup while
 	// settings or the backend are answering. A toast painted before the first
 	// settings load stashes early, then waits so the loaded settings decide.
 	const token = newClickToken();
