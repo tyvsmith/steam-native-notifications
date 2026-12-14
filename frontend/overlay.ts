@@ -127,9 +127,27 @@ export function openChatInOverlay(appid: number, steamid64: string): Promise<boo
  * appid 0, whose GetInstanceForAppID resolves the desktop instance. Used when
  * a game is running but unfocused -- the external friends/message URL would
  * open the overlay chat invisibly.
+ *
+ * Steam's December 2026 client stopped exporting the overlay store, so when it
+ * is unreachable the friends UI opens the chat in the desktop browser context,
+ * the {m_unPID: 0, m_nBrowserID: -1} Steam restores when an overlay closes.
  */
-export function openChatOnDesktop(steamid64: string): Promise<boolean> {
-	return sendOverlayRequest(0, false, 'chat', steamid64);
+export async function openChatOnDesktop(steamid64: string): Promise<boolean> {
+	if (findOverlayStore()) return sendOverlayRequest(0, false, 'chat', steamid64);
+	try {
+		const account = BigInt(steamid64) - 76561197960265728n;
+		const app: any = Reflect.get(globalThis, 'g_FriendsUIApp');
+		if (account <= 0n || account > 0xffffffffn || typeof app?.ShowFriendChatDialog !== 'function') {
+			dlog('click-bridge: desktop chat unavailable');
+			return false;
+		}
+		dlog('click-bridge: desktop chat via friends UI');
+		app.ShowFriendChatDialog({ m_unPID: 0, m_nBrowserID: -1 }, Number(account));
+		return true;
+	} catch (e) {
+		dlog(`click-bridge: desktop chat failed: (enable verboseDiagnostics for details)`, () => `click-bridge: desktop chat failed: ${(e as Error)?.message ?? e}`);
+		return false;
+	}
 }
 
 /** Open a web page in the running game's overlay browser. */
