@@ -12,7 +12,7 @@ function installSteamUI() {
 	Reflect.set(globalThis, 'SteamUIStore', { MainInstanceUIMode: 7, WindowStore: {
 		GetOverlayInstanceWithFallback: (appid: number) => ({
 			params: { browserInfo: { appid } },
-			Navigator: { Settings() { events.push(`overlay:${appid}:settings`); }, ...navigator },
+			Navigator: { Settings(page: string) { events.push(`overlay:${appid}:settings:${page}`); }, ...navigator },
 			NavigateToSteamWeb(url: string) { events.push(`overlay:${appid}:${url}`); },
 		}),
 	} });
@@ -336,11 +336,11 @@ test('several running games use the positively focused overlay', async () => {
 	expect(events).toEqual(['overlay:570:https://steamcommunity.com/example']);
 });
 
-test("Steam's hardware update fallback opens System settings in-game", async () => {
+test("Steam's hardware update fallback opens Controller settings in the overlay", async () => {
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	focusChanged(570);
 	await dispatchClick(envelope('steam://settings/controller'));
-	expect(events).toEqual(['overlay:570:settings']);
+	expect(events).toEqual(['overlay:570:settings:Controller']);
 });
 
 test('an unverified settings route is refused in-game', async () => {

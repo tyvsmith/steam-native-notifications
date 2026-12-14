@@ -169,31 +169,30 @@ export function openChatOnDesktop(steamid64: string): Promise<boolean> {
 /**
  * Open a web page in the running game's overlay browser: the store's
  * AddWebPageRequest for a non-modal page, RouteNavigateToSteamWeb ->
- * instance.NavigateToSteamWeb(url). Big Picture queues the page on the
- * store's private dialog list instead, so it is refused.
+ * instance.NavigateToSteamWeb(url). Big Picture would queue it on the store's
+ * private list; there Steam's own toasts call Navigator.SteamWeb instead.
  */
 export function openInOverlay(appid: number, url: string): Promise<boolean> {
 	return withInstance(appid, 'web page', true, (instance, uiMode) => {
-		if (uiMode === 4) {
-			dlog('overlay: web page refused: Big Picture queues it on a private list');
-			return false;
-		}
-		if (typeof instance.NavigateToSteamWeb !== 'function') return MISSING;
+		const target = uiMode === 4 ? instance.Navigator : instance;
+		const method = uiMode === 4 ? 'SteamWeb' : 'NavigateToSteamWeb';
+		if (typeof target?.[method] !== 'function') return MISSING;
 		dlog(`overlay: open appid=${appid}`, () => `overlay: open appid=${appid} ${safeJson(url)}`);
-		return instance.NavigateToSteamWeb(url);
+		return target[method](url);
 	});
 }
 
 /**
- * The store's "settings" case, hard-wired to Settings("System") on the
- * surface's navigator -- exactly where a SystemUpdate click goes in-game.
+ * A settings page on the surface's navigator. Steam's HardwareUpdate toast
+ * opens Controller outside Big Picture and System inside it.
  */
-export function openSettingsInOverlay(appid: number): Promise<boolean> {
+export function openSettingsInOverlay(appid: number, page: 'System' | 'Controller'): Promise<boolean> {
 	return withInstance(appid, 'Settings', true, (instance) => {
 		const nav = instance.Navigator;
 		if (typeof nav?.Settings !== 'function') return MISSING;
-		dlog(`overlay: settings appid=${appid}`);
-		return nav.Settings('System');
+		const target = isGamepadNavigator(nav) ? 'System' : page;
+		dlog(`overlay: settings appid=${appid} page=${target}`);
+		return nav.Settings(target);
 	});
 }
 
@@ -252,6 +251,7 @@ export function openMediaInOverlay(appid: number): Promise<boolean> {
 	return withNavigator(appid, 'Media.Grid', (nav) => {
 		if (typeof nav?.Media?.Grid !== 'function') return MISSING;
 		dlog(`overlay: media appid=${appid}`);
-		return nav.Media.Grid();
+		// Big Picture's Grid reads e.state without a guard.
+		return nav.Media.Grid({});
 	});
 }

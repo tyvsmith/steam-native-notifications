@@ -126,7 +126,6 @@ function isDesktopOnlyRoute(route: string): boolean {
 
 const OVERLAY_SETTINGS_ROUTES = new Set([
 	'steam://settings/system',
-	// Steam's HardwareUpdate toast opens Controller on desktop, System in-game.
 	'steam://settings/controller',
 ]);
 
@@ -136,7 +135,7 @@ async function dispatchUrl(focusedAppId: number, route: string): Promise<boolean
 	if (route.startsWith(OPENURL_PREFIX)) {
 		opened = await openInOverlay(focusedAppId, route.slice(OPENURL_PREFIX.length));
 	} else if (OVERLAY_SETTINGS_ROUTES.has(route)) {
-		opened = await openSettingsInOverlay(focusedAppId);
+		opened = await openSettingsInOverlay(focusedAppId, route === 'steam://settings/controller' ? 'Controller' : 'System');
 	} else if (route.startsWith('steam://nav/')) {
 		dlog('click-bridge: inert in-game, mirrors Steam', () => `click-bridge: inert in-game, mirrors Steam: ${route}`);
 		return true;

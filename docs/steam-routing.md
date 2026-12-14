@@ -160,17 +160,18 @@ live 2026-08-29, and all minified surfaces that reshuffle across builds):
   `WindowStore.GetOverlayInstanceWithFallback(appid, 0)`; appid 0 falls back
   to the main window, so one door serves both surfaces. The store ignores
   requests unless `MainInstanceUIMode` is 7 (desktop) or 4 (Big Picture).
-  A web page is `instance.NavigateToSteamWeb(url)` (Big Picture queues it on
-  the store's private dialog list instead). `"settings"` is hard-wired to
-  `Navigator.Settings("System")` (exactly where Steam's own in-game
-  SystemUpdate AND HardwareUpdate clicks land). `"chat"` is
+  A web page is `instance.NavigateToSteamWeb(url)`; in Big Picture the store
+  queues it on a private list, so the plugin calls `Navigator.SteamWeb(url)`
+  as Steam's own toasts do. Settings use the route's page
+  (`Navigator.Settings("System")` or `"Controller"`), and a gamepad navigator
+  always gets `"System"`, as Steam's HardwareUpdate toast does. `"chat"` is
   `g_FriendsUIApp.FriendStore.GetFriend(account)?.OpenChatDialog(
   instance.params.browserInfo)` outside Big Picture; Big Picture opens the
   Quick Access menu through a store the plugin cannot reach.
 - **The per-surface navigator**: `instance.Navigator` yields the surface's
   navigator for what the ingestion has no case for:
   `Media.Screenshot({state:{id}})`, `Media.Clip({state:{id}})`,
-  `Media.Grid()`, `RequestPlaytimeDialog("manual")` — each the call Steam's
+  `Media.Grid({})` (Big Picture's reads `e.state` unguarded), `RequestPlaytimeDialog("manual")` — each the call Steam's
   own toast click makes. The overlay navigator's `RequestPlaytimeDialog`
   queues a modal `requestplaytime` on the store's private dialog list, so the
   navigator door works on both surfaces.
