@@ -258,6 +258,7 @@ appends there too when it refuses a platform:
 | `click-bridge: replay token=<prefix>` | matching-surface exact replay ran |
 | `click-bridge: fallback <route>` | durable dispatch was attempted; later door/window failures can refuse it |
 | `click-bridge: no verified fallback token=<prefix>` | replay was unavailable and no safe route exists |
+| `overlay: <door> refused: <reason>` / `unavailable` / `failed` | a SteamUIStore door could not run: store, UI mode, window instance or method missing, or Steam threw |
 | `steam-url: registered steam://steam-native-notifications/notification/<payload>` | the canonical activation handler attached |
 | `steam-url: click token=<prefix>` | the OS activation URL decoded and entered dispatch |
 | `replay: invoke <name> onClick@D age=Ns` then `-> returned without throwing` | the click ran |

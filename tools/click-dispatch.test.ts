@@ -6,18 +6,24 @@ const events: string[] = [];
 const focusTargets: string[] = [];
 let navigator: any;
 let hostFocus: string | Promise<string> = 'unknown';
-const overlayStore = {
-	OnGameOverlayActivateRequested(request: any) { events.push(`overlay:${request.appid}:${request.strDialog}`); },
-	OnSteamURLOpenExternalForPID() {},
-	GetNavigator() { return navigator; },
-};
+let openChatDialog: (browserInfo: any, account: number) => unknown;
+// Steam's window store: appid 0, or a game without an overlay, is the main window.
+function installSteamUI() {
+	Reflect.set(globalThis, 'SteamUIStore', { MainInstanceUIMode: 7, WindowStore: {
+		GetOverlayInstanceWithFallback: (appid: number) => ({
+			params: { browserInfo: { appid } },
+			Navigator: { Settings(page: string) { events.push(`overlay:${appid}:settings:${page}`); }, ...navigator },
+			NavigateToSteamWeb(url: string) { events.push(`overlay:${appid}:${url}`); },
+		}),
+	} });
+	Reflect.set(globalThis, 'g_FriendsUIApp', { FriendStore: { GetFriend: (account: number) => ({ OpenChatDialog: (info: any) => openChatDialog(info, account) }) } });
+}
 mock.module('millennium', () => ({
 	ffi: (name: string) => async (value: string, target: string) => {
 		if (name === 'FocusSteam') { events.push(`focus:${value}`); focusTargets.push(target); }
 		if (name === 'GameHostFocus') return hostFocus;
 		return '';
 	},
-	findModuleExport: (predicate: (value: unknown) => boolean) => predicate(overlayStore) ? overlayStore : undefined,
 }));
 
 const { dispatchClick } = await import('../frontend/clickbridge');
@@ -67,7 +73,6 @@ async function advance(ms: number) {
 beforeEach(() => {
 	events.length = 0;
 	focusTargets.length = 0;
-	Reflect.set(globalThis, 'g_FriendsUIApp', undefined);
 	hostFocus = 'unknown';
 	intervals = new Map();
 	now = 100000;
@@ -85,7 +90,8 @@ beforeEach(() => {
 	trackOverlayFocus();
 	focusChanged(0);
 	navigator = { Media: { Grid() { events.push('media'); } } };
-	overlayStore.OnGameOverlayActivateRequested = (request: any) => { events.push(`overlay:${request.appid}:${request.strDialog}`); };
+	openChatDialog = (info: any, account: number) => { events.push(`overlay:${info.appid}:chat:${account}`); };
+	installSteamUI();
 	mainWindow();
 });
 
@@ -107,7 +113,7 @@ for (const running of [false, true]) {
 		const click = { ...envelope('steam://friends/message/76561197982882208'), focus: 'chat' as const };
 		void dispatchClick(click);
 		await flush();
-		expect(events).toEqual(['overlay:0:chat']);
+		expect(events).toEqual(['overlay:0:chat:22616480']);
 	});
 }
 
@@ -118,7 +124,7 @@ test('a backgrounded Gamescope host overrides stale Steam focus before replay', 
 	const click = envelope('steam://friends/message/76561198018634384', 570);
 	capture(click, 'notificationtoasts_uid570-10000');
 	await dispatchClick(click);
-	expect(events).toEqual(['overlay:0:chat', 'focus:main']);
+	expect(events).toEqual(['overlay:0:chat:58368656', 'focus:main']);
 });
 
 for (const outcome of ['game', 'desktop', 'unknown', 'reject']) {
@@ -149,7 +155,7 @@ for (const result of ['"desktop"', '"\\u0064esktop"']) {
 		focusChanged(570);
 		hostFocus = result;
 		await dispatchClick(envelope('steam://friends/message/76561198018634384', 570));
-		expect(events).toEqual(['overlay:570:chat']);
+		expect(events).toEqual(['overlay:570:chat:58368656']);
 	});
 }
 
@@ -287,7 +293,7 @@ test('an overlay capture clicked with its game backgrounded uses desktop chat', 
 	capture(click, 'notificationtoasts_uid570-10001');
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	await dispatchClick(click);
-	expect(events).toEqual(['overlay:0:chat', 'focus:main']);
+	expect(events).toEqual(['overlay:0:chat:39734272', 'focus:main']);
 });
 
 test('a tampered envelope cannot move a game callback onto desktop', async () => {
@@ -330,11 +336,24 @@ test('several running games use the positively focused overlay', async () => {
 	expect(events).toEqual(['overlay:570:https://steamcommunity.com/example']);
 });
 
-test("Steam's hardware update fallback opens System settings in-game", async () => {
+// Big Picture queues the store's web page privately; Steam's own toasts use the navigator.
+test('Big Picture opens in-game web pages, settings and media the way Steam does', async () => {
+	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
+	focusChanged(570);
+	(globalThis as any).SteamUIStore.MainInstanceUIMode = 4;
+	// Its Media.Grid reads e.state without a guard.
+	navigator = { type: 'gamepad', SteamWeb(url: string) { events.push(`nav:${url}`); }, Media: { Grid(e: any) { events.push(`media:${typeof e.state}`); } } };
+	await dispatchClick(envelope('steam://openurl/https://steamcommunity.com/example'));
+	await dispatchClick(envelope('steam://settings/controller'));
+	await dispatchClick(envelope('action:media'));
+	expect(events).toEqual(['nav:https://steamcommunity.com/example', 'overlay:570:settings:System', 'media:undefined']);
+});
+
+test("Steam's hardware update fallback opens Controller settings in the overlay", async () => {
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	focusChanged(570);
 	await dispatchClick(envelope('steam://settings/controller'));
-	expect(events).toEqual(['overlay:570:settings']);
+	expect(events).toEqual(['overlay:570:settings:Controller']);
 });
 
 test('an unverified settings route is refused in-game', async () => {
@@ -442,7 +461,7 @@ test('failed desktop action dispatch does not request focus', async () => {
 for (const route of ['action:media', 'action:screenshot:123', 'action:clip:456', 'action:requestplaytime', 'steam://friends/message/76561198000000000']) {
 	function dispatchResult(fn: () => Promise<void>) {
 		navigator = { Media: { Grid: fn, Screenshot: fn, Clip: fn }, RequestPlaytimeDialog: fn };
-		overlayStore.OnGameOverlayActivateRequested = fn;
+		openChatDialog = fn;
 		// A running but unfocused game exercises the explicit desktop chat door.
 		sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	}

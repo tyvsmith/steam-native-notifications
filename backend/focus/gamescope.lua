@@ -22,19 +22,20 @@ local function read(path)
     return data
 end
 
+-- Steam runs this backend in its runtime container, a separate user namespace:
+-- a host process's exe and environ are unreadable there, but comm and cmdline
+-- are not. Steam launches a wrapped game as `gamescope ... -- ... SteamLaunch
+-- AppId=N ...`; the reapers share that command line but not the wrapper name.
 function M.owners(fs)
     local owners = {}
     for _, entry in ipairs(fs.list('/proc')) do
         if entry.name:match('^%d+$') then
             local path = '/proc/' .. entry.name
-            local exe = fs.canonical(path .. '/exe')
-            if exe and (exe:match('/gamescope$') or exe:match('/gamescope%-wl$')) then
-                local env = read(path .. '/environ')
-                local id = env and ('\0' .. env):match('%zSteamAppId=(%d+)%z')
+            local comm = read(path .. '/comm')
+            if comm == 'gamescope\n' or comm == 'gamescope-wl\n' then
+                local cmdline = read(path .. '/cmdline')
+                local id = cmdline and ('\0' .. cmdline):match('%zSteamLaunch%zAppId=(%d+)%z')
                 owners[#owners + 1] = tonumber(id) or false
-            elseif not exe then
-                local comm = read(path .. '/comm')
-                if comm and comm:match('^gamescope') then owners[#owners + 1] = false end
             end
         end
     end
