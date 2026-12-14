@@ -1,14 +1,18 @@
 # Steam's own notification routing
 
 What Steam does when a notification toast is clicked, read out of the shipped
-UI bundle rather than guessed. Every route this plugin emits cites a row here.
+UI bundle rather than guessed. Every durable call this plugin emits cites a row
+here.
 
-Provenance: Steam client build 1787097529, file
-`~/.local/share/Steam/steamui/chunk~2dcc5aaf7.js`
-(sha256 begins `80c059c6ef881187`). Line references are into a beautified copy:
-`npx js-beautify -f chunk~2dcc5aaf7.js -o chunk-main.pretty.js`. Minified
-identifiers (module ids, `uM.QX`, …) change between Steam builds; the *shape* of
-the code is what to re-find, and the strings quoted here are stable search keys.
+Provenance: the catalogs, the navigator table and the chat call were re-read
+2026-12-13 from `~/.local/share/Steam/steamui/chunk~5ad53110ba.js` (sha256
+begins `8651aaf067e18358`, one minified line; search with `grep -a` or Python).
+Minified identifiers (`dNi`, `gMi`, `Dk`, ...) change between Steam builds; the
+*shape* of the code is what to re-find, and the strings quoted here are stable
+search keys (`#HardwareUpdateNotification_Title`, `RequestPlaytimeDialog:`,
+`type:\`desktopoverlay\``). Older sections cite module numbers and line
+numbers from build 1787097529 (`chunk~2dcc5aaf7.js`, beautified); their claims
+were not all re-checked.
 
 ## Architecture: two systems, keyed by `eSource`
 
@@ -38,21 +42,26 @@ predicate: the toast animation loop polls it each frame and fades the toast out
 when it returns true (module 48197, `t.m_notification.fnNotificationResolved()`
 in the `Showing` state). It never routes anything.
 
-Routing lives in the per-type React components of module 11374 (`Ke`, exported
-`Tm`, a switch over `eType` — the master dispatch), whose `onActivate`
-callbacks bottom out in a small vocabulary:
+Routing lives in the per-type React components. The master dispatch `dNi`
+switches over the client `eType` and returns each type's toast component; a
+server type maps through `w8` to the link registry `cki`, the family registry
+`dki` or the component map `lNi`. Each component's `onActivate` bottoms out in
+one call on the navigator its toast rendered with (`Dk()`, the React navigator
+context, falling back to `ActiveWindowInstance.Navigator`), or in FriendsUI for
+chat:
 
-| primitive | what it is |
+| call | what it is |
 |---|---|
-| `ShowFriendChatDialog(ctx, steamid)` | FriendsUI chat dialog (module 87913 `LN`) |
-| `ShowChatRoomGroupDialog(ctx, group, chat)` | FriendsUI group chat dialog |
-| `ShowInvitesDialog(ctx)` | FriendsUI pending-invites dialog |
-| `nav.App(appid)` | router push `Library.App.Root(appid)` (module 874) |
-| `nav.Media.Screenshot/Clip({id})` | Media named dialog |
-| `nav.Settings("Page")` | Settings dialog on that page |
-| `navToUrl(B7.ResolveURL(name, …))` | URL store template → SteamWeb |
-| `SteamWeb(url)` | `location.href = url` if `steam://`, else `location.href = "steam://openurl/" + url` (module 79112, fn `m`) |
-| nothing | click only dismisses |
+| `Dk().App(appid)` | library page for the game |
+| `Dk().SteamWeb(url)` | a web page; `Rk(name, ...)` is `SteamWeb(ResolveURL(name, ...))`, `Bk(url)` is `SteamWeb(url)` |
+| `Dk().Settings(page)` | Settings on that page |
+| `Dk().Media.Screenshot/Clip({state:{id}})` | that Media item |
+| `Dk().RequestPlaytimeDialog("manual")` | the playtime request dialog |
+| `jF.ShowFriendChatDialog(instance, steamid)` | 1:1 chat (`d4`, with the window instance from `JM()`) |
+| `jF.ShowChatRoomGroupDialog(browserInfo, group, chat)` | group chat dialog |
+| `jF.ShowInvitesDialog(instance)` | `instance.Navigate(GamepadUI.Invites())`, a gamepad route |
+| a modal or nothing | survey, firmware and info modals; dismiss-only or empty handlers |
+
 
 ## The URL store
 
@@ -82,17 +91,73 @@ From outside, `profiles/<steamid64>` is the same prefix — verified:
 achievements page (`/id/<vanity>/stats/<game>?tab=achievements`, 200). The
 plugin substitutes it that way.
 
-## Delivery equivalences this plugin relies on
+## The navigator calls this plugin replays
 
-| our route | Steam's handler | why it is the same action |
-|---|---|---|
-| `steam://friends/message/<steamid64>` | FriendsUI `RegisterForSteamURLs` (line ~29213): `ExecuteCommand({command: "ShowFriendChatDialog", steamid, btakefocus: !0})` | identical command to the components' `Ye(steamid)` activate; also takes focus |
-| `steam://nav/games/details/<appid>` | protocol entry `["open/library","open/games","nav/games"]` → library nav | same end state as `nav.App(appid)`; verified by clicking Steam's DownloadCompleted toast |
-| `steam://settings/<token>` | desktop protocol entry `["settings","open/settings"]` → token map `Ga` (line ~505025: `system: "System"`, `controller: "Controller"`, …) → same settings opener the components call | |
-| `steam://openurl/<https url>` | protocol entry `["openurl", ...]` → `SteamWeb` | literally the code `SteamWeb` itself emits for non-steam URLs |
-| `steam://url/<Name>/<params>` | protocol entry `["url", ...]` → `ResolveURL` + `SteamWeb` | the components' `bG(name, ...params)` helper is `SteamWeb(ResolveURL(name, ...params))` (module 18057 `m`/`b`) |
-| `steam://millennium/settings/updates` | Millennium's registered URL handler | same destination as Millennium's built-in update-toast callbacks |
-| `steam://open/main` | Steam's internal main-window opener | neutral fallback only for notification types absent from the catalog; it does not guess a notification destination |
+A durable click runs the call Steam's handler would make, on the navigator of
+the surface the click lands on:
+`window.SteamUIStore.WindowStore.GetOverlayInstanceWithFallback(appid, 0)`
+returns a game's overlay instance, or the main window's instance for appid 0,
+and `instance.Navigator` is the navigator Steam's toasts rendered with there.
+The envelope names the call and its arguments; `frontend/click.ts` allowlists
+both. Each navigator kind implements the calls differently, and the plugin
+leaves that to Steam:
+
+| call | `desktop` (`tBi`) | `desktopoverlay` (`BBi`) | `gamepad` / `gamepadoverlay` (`Lxa`) |
+|---|---|---|---|
+| `App(appid)` | library page; `beforeNavigate` runs `EnsureMainWindowCreated` | **empty function** | library page |
+| `SteamWeb(url)` | a `steam://` URL is set as `location.href`; anything else opens in the main window's browser (`GJr`) | `DesktopOverlay.AddWebPageRequest(url)` | GamepadUI SteamWeb route |
+| `Settings(page)` | the settings dialog (`eBi`) | `DesktopOverlay.ShowSettings(page)` | Settings route |
+| `Media.Grid/Screenshot/Clip` | `Media` named dialog | `DesktopOverlay.ShowMedia(...)` | Media route; `Grid` reads `e.state` unguarded, so it gets `{}` |
+| `RequestPlaytimeDialog(mode)` | `fdn`: `Messaging.PostMessage("Parental", "PlaytimeExhausted", mode)` | modal `requestplaytime` on the activate-overlay store's dialog list | `fdn` |
+
+So Steam's own in-game library-page click does nothing, and the plugin's does
+nothing for the same reason. HardwareUpdateAvailable asks for `"System"`
+instead of `"Controller"` in Big Picture (`gMi`: `useInGamepadUI() ?
+Settings("System") : Settings("Controller")`); the bridge applies that when the
+navigator's `type` is `gamepad` or `gamepadoverlay` (Steam's `O9`).
+
+Chat is not a navigator call. `jF.ShowFriendChatDialog(instance, steamid)`
+(search `ShowFriendChatDialog(e,t){let n=e.Navigator`) opens the Quick Access
+menu for a gamepad navigator and otherwise runs
+`FriendStore.GetFriend(account)?.OpenChatDialog(instance.params.browserInfo)`.
+The plugin repeats the second branch on the surface instance and refuses Big
+Picture: the Quick Access store is not reachable from here.
+
+Two destinations are not Steam toast calls at all and run through
+`SteamClient.URL.ExecuteSteamURL` on the desktop, whatever the surface:
+`steam://open/main` for a type absent from the catalog, and Millennium's
+registered routes.
+
+The activate-overlay store refuses requests unless `MainInstanceUIMode` is 7
+(desktop) or 4 (Big Picture). Steam's toast handlers call the navigator
+directly and never pass that gate, so the replayed calls do not apply it.
+
+When the main window was closed to the tray, the desktop path first runs
+`steam://open/main` and waits for the popup, then for the main instance's
+navigator to be rebuilt: the old one is bound to the closed window's router.
+
+### Version-1 fallbacks
+
+Envelopes written before the navigator calls carry a steam:// route or action
+token. They remain in notification-daemon history, so `frontend/click.ts`
+decodes them into the call each route stood for:
+
+| version-1 fallback | call |
+|---|---|
+| `steam://friends/message/<steamid64>` | `ShowFriendChatDialog(<steamid64>)` |
+| `steam://openurl/<url>` | `SteamWeb(<url>)` |
+| `steam://nav/games/details/<appid>` | `App(<appid>)` |
+| `steam://settings/system`, `steam://settings/controller` | `Settings("System")`, `Settings("Controller")` |
+| `steam://open/main`, `steam://millennium/...` | `ExecuteSteamURL(<route>)` |
+| `action:media` | `Media.Grid` |
+| `action:screenshot:<id>`, `action:clip:<id>` | `Media.Screenshot(<id>)`, `Media.Clip(<id>)` |
+| `action:requestplaytime` | `RequestPlaytimeDialog("manual")` |
+| `action:chatroom:...` and anything else | none; exact replay only |
+
+The route forms were themselves the steam:// equivalents of these calls: the
+desktop protocol handlers for `nav/games`, `openurl` and `settings` reach the
+same library navigation, `SteamWeb` and settings opener, and
+`friends/message` runs `ShowFriendChatDialog`.
 
 Millennium commit `5cbebb86628767f365de987c451a2839afe153bc` marks synthetic
 notifications with `millennium: true`. Its
@@ -135,7 +200,7 @@ instance) was this plugin's original raise mechanism and still works, but the
 click path no longer uses it: every click is executed from inside the client
 by the click bridge, which raises or creates the window itself.
 
-## The overlay and the surface doors
+## The overlay
 
 Where a click lands depends on which surface the user occupies, and Steam
 decides that itself: each toast renders in the user's current surface —
@@ -150,44 +215,15 @@ runs unfocused).
 `steam://openexternalforpid` never reaches its JS handler (the client raises
 its main window over the game instead); even a bare `steam://openurl/`
 navigates the desktop client and raises it over the game. The overlay is
-driven from inside the shared JS context, through these doors (all verified
-live 2026-08-29, and all minified surfaces that reshuffle across builds):
+driven from inside the shared JS context, through the surface instance's
+navigator (above).
 
-- **Activate-overlay ingestion**: the store registering
-  `SteamClient.Overlay.RegisterForActivateOverlayRequests`. Since the
-  December 2026 client it is a module-scope instance, not an export, so the
-  plugin repeats its calls on `window.SteamUIStore`. Each surface is
-  `WindowStore.GetOverlayInstanceWithFallback(appid, 0)`; appid 0 falls back
-  to the main window, so one door serves both surfaces. The store ignores
-  requests unless `MainInstanceUIMode` is 7 (desktop) or 4 (Big Picture).
-  A web page is `instance.NavigateToSteamWeb(url)`; in Big Picture the store
-  queues it on a private list, so the plugin calls `Navigator.SteamWeb(url)`
-  as Steam's own toasts do. Settings use the route's page
-  (`Navigator.Settings("System")` or `"Controller"`), and a gamepad navigator
-  always gets `"System"`, as Steam's HardwareUpdate toast does. `"chat"` is
-  `g_FriendsUIApp.FriendStore.GetFriend(account)?.OpenChatDialog(
-  instance.params.browserInfo)` outside Big Picture; Big Picture opens the
-  Quick Access menu through a store the plugin cannot reach.
-- **The per-surface navigator**: `instance.Navigator` yields the surface's
-  navigator for what the ingestion has no case for:
-  `Media.Screenshot({state:{id}})`, `Media.Clip({state:{id}})`,
-  `Media.Grid({})` (Big Picture's reads `e.state` unguarded), `RequestPlaytimeDialog("manual")` — each the call Steam's
-  own toast click makes. The overlay navigator's `RequestPlaytimeDialog`
-  queues a modal `requestplaytime` on the store's private dialog list, so the
-  navigator door works on both surfaces.
-- **The FriendsUI dispatcher** (export search for `ShowChatRoomGroupDialog` +
-  `ShowFriendChatDialog`): `ShowChatRoomGroupDialog(browserInfo,
-  chat_group_id, chat_id)` is Steam's own GroupChatMessage click; no URL
-  reaches the room dialog. The `browserInfo` must be a toast popup's own
-  `params.browserInfo`, read from a provider *above* the notification fiber in
-  the toast's React tree (the popup object does not carry it, and instance
-  objects are NOT valid browserInfo): the dialog is keyed on its `m_unPID`,
-  and a wrong object opens on the wrong surface and never reuses an existing
-  window.
-- **Group-chat durability limit**: the room dispatcher requires that toast
-  context, and no restart-independent way to obtain it is verified. The current
-  plugin therefore preserves group-chat clicks through exact same-session,
-  same-surface replay only; it emits no durable room action.
+- **Group-chat durability limit**: `ShowChatRoomGroupDialog` needs the toast
+  popup's own `params.browserInfo`, read from a provider *above* the
+  notification fiber (instance objects are NOT valid browserInfo): the dialog
+  is keyed on its `m_unPID`, and a wrong object opens on the wrong surface. No
+  restart-independent way to obtain it is verified, so group chat keeps exact
+  same-session, same-surface replay only.
 - **Live game focus**:
   `SteamClient.System.UI.RegisterForOverlayGameWindowFocusChanged` is the
   client's own focus signal; the appid whose overlay exists comes from
@@ -195,81 +231,85 @@ live 2026-08-29, and all minified surfaces that reshuffle across builds):
 
 ## Catalog: client-sourced types (`eSource=1`)
 
-"component" names are the module 11374 functions in the beautified dump.
+Components are what `dNi` returns for each type in the 2026-12-13 bundle.
 
-| # | type | Steam's click (component) | our route |
+| # | type | Steam's click (component) | durable call |
 |---|---|---|---|
-| 1 | DownloadCompleted | `nav.App(appid)` (`lt`) | `steam://nav/games/details/<appid>` |
-| 2 | FriendInvite | client no-op (overlap list `K`) | — (never toasts from client) |
-| 3 | FriendInGame | `ShowFriendChatDialog(steamid)` (`pt`) | `steam://friends/message/<steamid>` |
-| 4 | FriendOnline | `ShowFriendChatDialog(steamid)` (`At`; also observed) | `steam://friends/message/<steamid>` |
-| 5 | Achievement | `SteamWeb(ResolveURL("SteamIDAchievementsPage", appid))` (`ht`) | `steam://openurl/` + resolved template |
-| 6 | LowBattery | dismiss only (`bt`) | none |
-| 7 | SystemUpdate | `Settings("System")` (`vt`) | `steam://settings/system` |
-| 8 | FriendMessage | `ShowFriendChatDialog(steamid)` (`Rt`; observed). `response_steamurl`, when non-empty, backs only the tray options button and the gamepad "Accept" menu via `OpenURLInClient` — not the desktop body click | `steam://friends/message/<steamid>` |
-| 9 | GroupChatMessage | `ShowChatRoomGroupDialog(chat_group_id, chat_id)` (`Tt`) | no durable fallback; no verified `steam://` entry point reaches that dialog, and its dispatcher requires session-only toast context. Exact replay remains available on the captured surface in the same session |
-| 10 | FriendInviteRollup | `ShowInvitesDialog` (`jt`) | `steam://openurl/<community>profiles/<me64>/friends/pending` — the same destination Steam's *server* FriendInvite component (`Kt`) navigates to on desktop; the dialog itself has no URL |
-| 12 | FamilySharingStopPlaying | none (`kt`) | none |
-| 14 | Screenshot | `nav.Media.Screenshot({id})` (`ot`) | none as a URL — Media item dialogs have no URL; `steam://open/screenshots` is registered for the gamepad UI mode only. The click bridge makes the same navigator call with `screenshot_handle` (the media grid when the handle is missing) |
-| 15 | CloudSyncFailure | `nav.App(appid)` (`ct`) | `steam://nav/games/details/<appid>` |
-| 16 | CloudSyncConflict | `nav.App(appid)` (`dt`) | `steam://nav/games/details/<appid>` |
-| 17 | IncomingVoiceChat | desktop: `ShowFriendChatDialog(steamid)` (`gt`; observed — opens chat, does not accept) | `steam://friends/message/<steamid>` |
-| 18 | ClaimSteamDeckRewards | `nav.Account()` (`Dt`; renders only with a Deck controller present) | none |
-| 21 | HardwareSurvey | survey modal (`Ft`) | none |
-| 22 | LowDiskSpace | confirmation dialog whose OK opens `Settings("Storage")` (`St` → module 5187 `me`) | none (dialog-mediated) |
-| 23 | BatteryTemperature | dismiss only (`Lt`) | none |
-| 24 | DockUnsupportedFirmware | firmware modal (`Nt`) | none |
+| 1 | DownloadCompleted | `Dk().App(appid)` (`Jji`; observed) | `App(appid)` |
+| 2 | FriendInvite | client no-op (overlap list `Foa`) | — (arrives as server FriendInvite) |
+| 3 | FriendInGame | `ShowFriendChatDialog` via `d4` (`$ji`) | `ShowFriendChatDialog(steamid)` |
+| 4 | FriendOnline | `ShowFriendChatDialog` via `d4` (`eMi`; observed) | `ShowFriendChatDialog(steamid)` |
+| 5 | Achievement | `Rk("SteamIDAchievementsPage", appid)` (`nMi`) | `SteamWeb`: resolved template |
+| 6 | LowBattery | dismiss only (`sMi`) | none |
+| 7 | SystemUpdate | `D9().Settings("System")` (`mMi`) | `Settings("System")` |
+| 8 | FriendMessage | `ShowFriendChatDialog` via `d4` (`vMi`; observed). In Big Picture a non-empty `response_steamurl` opens an accept menu instead | `ShowFriendChatDialog(steamid)` |
+| 9 | GroupChatMessage | `ShowChatRoomGroupDialog(i.params.browserInfo, chat_group_id, chat_id)` (`yMi`) | none: needs the toast's session-only browserInfo; exact replay only |
+| 10 | FriendInviteRollup | `ShowInvitesDialog(instance)` (`bMi`), a gamepad route | `SteamWeb`: pending invites page, where server FriendInvite (`WMi`) sends the desktop click |
+| 12 | FamilySharingStopPlaying | none (`xMi`) | none |
+| 14 | Screenshot | `Dk().Media.Screenshot({state:{id: screenshot_handle}})` (`qji`) | `Media.Screenshot(id)`; `Media.Grid` without a handle |
+| 15 | CloudSyncFailure | `Dk().App(appid)` (`Yji`) | `App(appid)` |
+| 16 | CloudSyncConflict | `Dk().App(appid)` (`Xji`) | `App(appid)` |
+| 17 | IncomingVoiceChat | `ShowFriendChatDialog` via `d4` (`tMi`; observed: opens chat, does not accept); Big Picture opens the voice Quick Access tab | `ShowFriendChatDialog(steamid)` |
+| 18 | ClaimSteamDeckRewards | `D9().Account()` (`SMi`), a gamepad-only method; renders only with a Deck controller | none |
+| 21 | HardwareSurvey | survey modal (`CMi`) | none |
+| 22 | LowDiskSpace | `BEr(0)` confirmation dialog whose OK opens Settings → Storage (`pMi`) | none (dialog-mediated) |
+| 23 | BatteryTemperature | dismiss only (`DMi`) | none |
+| 24 | DockUnsupportedFirmware | firmware modal `_oa()` (`wMi`) | none |
 | 25 | PeerContentUpload | dispatcher returns null | none |
-| 26 | CannotReadControllerGuideButton | info modal (`Ot`) | none |
-| 33 | OverlaySplashScreen | explicit no-op `() => {}` (`Et`) | none |
-| 34 | BroadcastAvailableToWatch | explicit no-op (`Gt`) | none |
-| 35 | TimedTrialRemaining | explicit no-op (`zt`) | none |
-| 36 | LoginRefresh | explicit no-op (`Wt`) | none |
-| 38 | TimerExpired | explicit no-op (`Ut`) | none |
-| 40 | SteamInputActionSetChanged | none (`Jt`) | none |
-| 41–43 | RemoteClient*/StreamingClient | none (`$t`,`er`,`tr`) | none |
-| 45 | PlaytimeWarning | `RequestPlaytimeDialog` (`Yt`) | none as a URL — the click bridge calls `RequestPlaytimeDialog("manual")` on the clicked surface's navigator |
-| 50,55,57 | GameRecording error/start/marker | explicit no-op (`rr`,`ar`,`ir`) | none |
-| 56,58 | GameRecordingStop/InstantClip | `nav.Media.Clip({clip_id})` (`or`,`lr`) | none as a URL — the click bridge makes the same navigator call with `clip_id` (the media grid when it is missing) |
-| 61 | HardwareUpdateAvailable | desktop: `Settings("Controller")`, gamepad: `Settings("System")` (`It`) | `steam://settings/controller` |
-| 62 | ControllerLowBattery | dismiss only (`yt`) | none |
-| 63,64 | ControllerConnected/Disconnected | none (`Bt`,`wt`) | none |
-| 19,20 | GiftReceived, ItemAnnouncement | client no-op (overlap list `K`) | — (handled as server types) |
+| 26 | CannotReadControllerGuideButton | info modal (`TMi`) | none |
+| 33–36, 38 | OverlaySplashScreen … TimerExpired | explicit no-op (`OMi`, `kMi`, `jMi`, `MMi`, `NMi`) | none |
+| 40 | SteamInputActionSetChanged | none (`JMi`) | none |
+| 41–43 | RemoteClient*/StreamingClient | none (`YMi`, `XMi`, `ZMi`) | none |
+| 45 | PlaytimeWarning | `Dk().RequestPlaytimeDialog("manual")` (`UMi`) | `RequestPlaytimeDialog("manual")` |
+| 50, 55, 57 | GameRecording error/start/marker | explicit no-op (`QMi`, `nNi`, `$Mi`) | none |
+| 53 | RequestedGameAdded | `Dk().App(appid)` after a package→app lookup (`BMi`) | none: the lookup is not reachable |
+| 54 | ClipDownloaded | `Dk().Media.Clip({state:{id: body.clip_id}})` (`eNi`) | see server 24 |
+| 56, 58 | GameRecordingStop/InstantClip | `Dk().Media.Clip({state:{id: clip_id}})` (`rNi`, `iNi`) | `Media.Clip(id)`; `Media.Grid` without an id |
+| 61 | HardwareUpdateAvailable | `Dk().Settings(useInGamepadUI() ? "System" : "Controller")` (`gMi`) | `Settings("Controller")`; `"System"` on a gamepad navigator |
+| 62 | ControllerLowBattery | dismiss only (`cMi`) | none |
+| 63, 64 | ControllerConnected/Disconnected | none (`lMi`, `uMi`) | none |
+| 65–67 | not in the vendored proto | logged-in-user toast (`dMi`), `SteamWeb("steam://open/apprunningcontrols")` (`fMi`), gamepad Account route (`aNi`) | `ExecuteSteamURL("steam://open/main")` (absent from the catalog) |
+| 19, 20 | GiftReceived, ItemAnnouncement | client no-op (overlap list `Foa`) | — (handled as server types) |
 
 ## Catalog: server-sourced types (`eSource=2`)
 
-Steam's mapping here *is* data-driven: type-keyed registries in module 655
-(`v` for link-carrying types, `x` for family/parental) plus the `pr` component
-map in module 11374, each producing an https URL from `item.body_data` (JSON)
-and navigating with `SteamWeb`. Clicking also marks the item read
-(`Xe` → `MarkItemRead`), which this plugin does not replicate.
+Steam's mapping here is data-driven: the link registry `cki` (HelpRequest,
+MajorSale, General, ModeratorMsg, PlaytestInvite, ReportedContent), the family
+registry `dki` and the component map `lNi`, each producing an https URL from
+`item.body_data` (JSON) and opening it with `Bk` → `SteamWeb`. Clicking also
+marks the item read (`p4` → `MarkItemRead`), which this plugin does not
+replicate. Link-registry clicks add Steam's `snr` navigation parameter
+(`AddNavParamToURL`), which is tracking and is not reproduced.
 
 Type numbers follow the published `ESteamNotificationType`
 (SteamTracking, `steammessages_notifications.steamclient.proto`); note
 `SendToPhone = 23` sits between ClipDownloaded's neighbours, so
 ClipDownloaded is 24.
 
-| server type | Steam's URL (source) | body fields used |
+| server type | Steam's call (source) | body fields used |
 |---|---|---|
-| 2 Gift | `ResolveURL("PendingGift")` (`pr[K]`) | — |
-| 3 Comment | community + rollup `data.url` (`pr[v_]`) | rollup `url` |
-| 4 Item | community + `profiles/<me64>/inventory` (`pr[hW]`) | — |
-| 5 FriendInvite | community + `profiles/<me64>/friends/pending` (`Kt`, desktop) | — |
-| 6 MajorSale | `body.link` (registry `v`) | `link` |
-| 8 Wishlist | >1 apps: store + `wishlist/profiles/<me64>/?wng=<appids>#sort=discount`; else app store page, falling back to store + `wishlist/profiles/<me64>/?appid=<appid>#sort=discount` (`pr[XJ]`) | `count`, `appid`, `appids` |
-| 9 TradeOffer | community + `profiles/<me64>/tradeoffers` (`pr[an]`) | — |
-| 10 General | `body.link` (registry `v`) | `link` |
-| 11 HelpRequest | help + `wizard/HelpRequest/<ticket>` (registry `v`) | `ticket` |
-| 12 AsyncGame | community + `my/gamenotifications/` (`pr[Y9]`) | — |
-| 14 ModeratorMsg | community + `my/moderatormessages/<msgid>` (registry `v`) | `msgid` |
-| 15–21 family/parental | store + `account/familymanagement?tab=requests` (registry `x`); FamilyInvite: store + `account/familymanagement/join?invitation=<familyid>` | `familyid` |
-| 22 RequestedGameAdded | `nav.App()` after a package→app lookup (`qt`) | none we can reach — not routed |
-| 24 ClipDownloaded | `nav.Media.Clip({clip_id})` (`nr`) | not routed (no URL) |
-| 28 PlaytestInvite | store + `account/gatedaccess?appid=<appid>` (registry `v`) | `appid` |
-| 29 TradeReversal | community + `my/tradehistory` (`Vt`) | — |
+| 2 Gift | `SteamWeb(ResolveURL("PendingGift"))` (`GMi`) | — |
+| 3 Comment | `SteamWeb(community + rollup url)` (`KMi`) | rollup `url` |
+| 4 Item | `SteamWeb(community + profiles/<me64>/inventory)` (`PMi`) | — |
+| 5 FriendInvite | desktop: `SteamWeb(community + profiles/<me64>/friends/pending)`; Big Picture: `ShowInvitesDialog` (`WMi`) | — |
+| 6 MajorSale | `SteamWeb(body.link)` (`cki`; Steam China rewrites the store host, not mirrored) | `link` |
+| 8 Wishlist | >1 apps: store + `wishlist/profiles/<me64>/?wng=<appids>#sort=discount`; else the app's store page when app data is loaded, falling back to store + `wishlist/profiles/<me64>/?appid=<appid>#sort=discount` (`FMi`); the fallback is the branch reproduced | `count`, `appid`, `appids` |
+| 9 TradeOffer | `SteamWeb(community + profiles/<me64>/tradeoffers)` (`IMi`) | — |
+| 10 General | `SteamWeb(body.link)` (`cki`) | `link` |
+| 11 HelpRequest | `SteamWeb(help + wizard/HelpRequest/<ticket>)` (`cki`) | `ticket` |
+| 12 AsyncGame | `SteamWeb(community + my/gamenotifications/)` (`RMi`) | — |
+| 14 ModeratorMsg | `SteamWeb(community + my/moderatormessages/<msgid>)` (`cki`) | `msgid` |
+| 15, 18–21 family/parental | `SteamWeb(store + account/familymanagement?tab=requests)` (`dki`) | — |
+| 16 FamilyInvite | `SteamWeb(store + account/familymanagement/join?invitation=<familyid>)` (`dki`) | `familyid` |
+| 17 FamilyPurchaseRequest | `SteamWeb(store + cart/purchaserequest/<familyid>/<request_id>)` (`dki` → `xqn`) | `familyid`, `request_id` |
+| 22 RequestedGameAdded | `App()` after a package→app lookup (`BMi`) | not routed |
+| 24 ClipDownloaded | `Media.Clip({state:{id: body.clip_id}})` (`eNi`) | `clip_id` |
+| 28 PlaytestInvite | `SteamWeb(store + account/gatedaccess?appid=<appid>)` (`cki`) | `appid` |
+| 29 TradeReversal | `SteamWeb(community + my/tradehistory)` (`LMi`) | — |
+| 30 ReportedContent | `SteamWeb(community + my/reportedcontent/<id>)` (`cki` → `ski`) | not routed: absent from the catalog, gets `ExecuteSteamURL("steam://open/main")` |
 
 `<me64>` is the current user's steamid64; `frontend/identity.ts`
-reads it from Steam's `App.m_CurrentUser.strSteamID` at each click. Base URLs come from
+reads it from Steam's `App.m_CurrentUser.strSteamID` at each capture. Base URLs come from
 `SteamClient.URL.GetSteamURLList` at plugin startup — the same source Steam's
 own `TS.COMMUNITY_BASE_URL` / `STORE_BASE_URL` / `HELP_BASE_URL` are filled
 from.
@@ -319,7 +359,8 @@ search, since the server store is not a window global — which is the exact
 entry live server events take. Verified live with a Gift: the toast rendered
 by Steam's own component, `eSource=2` extraction read
 `data.type`/`data.item.body_data` as coded, and the route resolved to
-`steam://openurl/` + the `PendingGift` template. The loader
+`steam://openurl/` + the `PendingGift` template (today the `SteamWeb` call
+with the same URL). The loader
 (`LoadServerToastRequiredData`) blocks some types on data being present:
 Wishlist/AsyncGame need a known appid, Gift/TradeOffer need the
 account's persona loaded (a friend works), FriendInvite needs the requestor's.
@@ -327,15 +368,16 @@ account's persona loaded (a friend works), FriendInvite needs the requestor's.
 ## Answers to the questions this analysis started from
 
 1. **A field or resolver?** No single one. `fnNotificationResolved` is toast
-   dismissal. The general mapping is the dispatch in module 11374 plus the
-   server registries in module 655; the server half is genuinely data-driven
+   dismissal. The general mapping is the master dispatch (`dNi`) plus the
+   server registries (`cki`, `dki`, `lNi`); the server half is genuinely data-driven
    (`link(body_data)` → URL), the client half is per-type code over a small
    navigation vocabulary.
 2. **Can `steam://` be invoked from inside the notification?** Effectively
    yes: every web-bound click Steam performs already goes through
    `steam://openurl/` (that is what `SteamWeb` emits), and `steam://url/<Name>`
    resolves through the same `SteamClient.URL` table the components use. This
-   plugin resolves templates at capture time and delivers `steam://openurl/`.
+   plugin resolves templates at capture time, but delivers the navigator call
+   itself, because only the surface navigator reaches the overlay.
 3. **Do the types group?** Yes, but the real split is client-handled vs
    server-webbed, then by activate primitive: chat-dialog types, library-nav
    types, URL types, settings types, modal types, and inert types. The
