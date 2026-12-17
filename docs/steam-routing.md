@@ -105,11 +105,13 @@ makes; `frontend/click.ts` allowlists the shapes.
 | `Settings(page)` | `steam://settings/system`, `steam://settings/controller` | `settings` handler (`Xha`) maps through `lKr` to the same `eBi(page)` the desktop navigator calls |
 | `Media.Screenshot/Clip(id)` | `steam://open/media/?item={"type":..,"id":..}` (URL-encoded) | desktop `Media.*` calls `openNamedDialog("Media", {item})`, which sets exactly that URL (`qWr`, `YWr`) |
 | `Media.Grid` (no id) | `steam://open/media` | same dialog without an item |
-| `ShowFriendChatDialog(steamid)` | `steam://friends/message/<steamid64>` | FriendsUI's handler runs `ShowFriendChatDialog` with `btakefocus` |
+| `ShowFriendChatDialog(steamid)` | carried as `steam://friends/message/<steamid64>`, run as `FriendStore.GetFriend(account).OpenChatDialog(<main window browserInfo>)` | the URL handler uses `GetDefaultBrowserContext()`, which a running game's overlay takes over (`OverlayBrowserCreated` calls `SetDefaultPopupContext`), so the URL would open chat in the overlay |
 | `RequestPlaytimeDialog("manual")` | `steam://open/main` | posts `Parental`/`PlaytimeExhausted` (`fdn`); no URL reaches it |
 
 Two destinations are not Steam toast calls: `steam://open/main` for a type
-absent from the catalog, and Millennium's `steam://millennium/...` routes.
+absent from the catalog, and Millennium's navigation routes
+(`steam://millennium/sidebar`, `steam://millennium/settings/<tab>`); deeper
+Millennium paths enable or disable plugins and themes, so they are refused.
 Server body links keep only `steam://open/main`,
 `steam://open/apprunningcontrols` and `steam://store/<appid>`.
 
@@ -118,8 +120,8 @@ overlay toast opens web pages, settings and media in the overlay, while a
 fallback here opens them in the main window. Chat runs without preparing the
 main window; every other route first opens or raises it and, when it was
 closed to the tray, waits for it to appear. Version-1 envelopes in daemon
-history already carry these routes; an older `action:` token decodes to no
-fallback, so those clicks keep exact replay only.
+history already carry these routes. An `action:` token from v0.2.0 maps to its
+media route or `steam://open/main`; group chat keeps exact replay only.
 
 Millennium commit `5cbebb86628767f365de987c451a2839afe153bc` marks synthetic
 notifications with `millennium: true`. Its

@@ -145,9 +145,9 @@ surface appid (`0` for desktop), durable `fallback` route or `null`, and the
 desktop window family (`main` or `chat`) used for replay preparation and
 platform focus. It contains no notification text or artwork. The route must
 match the allowlist in `frontend/click.ts` (the shapes `routes.ts` generates,
-Millennium's routes, and http(s) pages through `steam://openurl/`); any other
-route, including an older `action:` token, decodes to `null` and keeps exact
-replay only.
+Millennium's navigation routes, and http(s) pages through `steam://openurl/`);
+a v0.2.0 `action:` token maps to its desktop route, and any other route decodes
+to `null` and keeps exact replay only.
 Known Steam types use only observed catalog calls; known inert types remain
 inert. A type absent from the catalog gets the neutral `steam://open/main`
 while its exact callback remains preferred.

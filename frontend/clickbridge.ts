@@ -1,6 +1,6 @@
 import { waitForChatFocusTarget } from './chatfocus';
 import { focusSteam } from './backend';
-import { chatSteamId, deliveryMode, type ClickEnvelope, type FocusKind } from './click';
+import { chatSteamId, type ClickEnvelope, type FocusKind } from './click';
 import { dlog } from './log';
 import { canReplayHandler, invokeReplayHandler } from './replay';
 import { DEFAULT_STEAM_ROUTE } from './routes';
@@ -83,6 +83,30 @@ async function executeSteamUrl(route: string): Promise<boolean> {
 	}
 }
 
+/**
+ * steam://friends/message opens chat in Steam's default popup context, which a
+ * running game's overlay takes over (OverlayBrowserCreated calls
+ * SetDefaultPopupContext), so chat opens on the desktop explicitly:
+ * FriendStore.GetFriend(account).OpenChatDialog(main window browserInfo).
+ */
+async function openDesktopChat(steamid64: string): Promise<boolean> {
+	try {
+		const account = BigInt(steamid64) - 76561197960265728n;
+		const browserInfo = Reflect.get(globalThis, 'SteamUIStore')?.WindowStore?.MainWindowInstance?.params?.browserInfo;
+		const friend = Reflect.get(globalThis, 'g_FriendsUIApp')?.FriendStore?.GetFriend?.(Number(account));
+		if (account <= 0n || account > 0xffffffffn || !browserInfo || typeof friend?.OpenChatDialog !== 'function') {
+			dlog('click-bridge: desktop chat unavailable');
+			return false;
+		}
+		dlog('click-bridge: desktop chat');
+		// A blocked friend opens the profile instead and answers null.
+		return (await friend.OpenChatDialog(browserInfo)) !== false;
+	} catch (e) {
+		dlog(`click-bridge: desktop chat failed: (enable verboseDiagnostics for details)`, () => `click-bridge: desktop chat failed: ${(e as Error)?.message ?? e}`);
+		return false;
+	}
+}
+
 export async function dispatchClick(envelope: ClickEnvelope): Promise<void> {
 	const generation = ++focusGeneration;
 	try {
@@ -99,14 +123,12 @@ export async function dispatchClick(envelope: ClickEnvelope): Promise<void> {
 			canReplayHandler(envelope.token, focusedAppId, focusedPid) &&
 			!(await afterMainWindow(() => true))
 		) return;
-		const replayed = envelope.captureAppId === focusedAppId && invokeReplayHandler(envelope.token, focusedAppId, focusedPid);
-		const mode = deliveryMode(envelope, replayed);
-		if (mode === 'replay') {
+		if (envelope.captureAppId === focusedAppId && invokeReplayHandler(envelope.token, focusedAppId, focusedPid)) {
 			dlog(`click-bridge: replay token=${envelope.token.slice(0, 8)}`);
 			if (focusedAppId === 0) requestFocus(envelope.focus, envelope.fallback, generation);
 			return;
 		}
-		const route = mode === 'fallback' ? envelope.fallback : null;
+		const route = envelope.fallback;
 		if (!route) {
 			dlog(`click-bridge: no verified fallback token=${envelope.token.slice(0, 8)}`);
 			return;
@@ -114,7 +136,8 @@ export async function dispatchClick(envelope: ClickEnvelope): Promise<void> {
 		// Every fallback runs on the desktop, whatever the surface. Chat owns its
 		// window and focus; preparing main would open an extra window.
 		dlog('click-bridge: fallback dispatch', () => `click-bridge: fallback ${route}`);
-		const opened = chatSteamId(route) ? executeSteamUrl(route) : afterMainWindow(() => executeSteamUrl(route));
+		const steamid = chatSteamId(route);
+		const opened = steamid ? openDesktopChat(steamid) : afterMainWindow(() => executeSteamUrl(route));
 		if (await opened) requestFocus(envelope.focus, route, generation);
 	} catch (e) {
 		dlog(`click-bridge failed: (enable verboseDiagnostics for details)`, () => `click-bridge failed: ${(e as Error)?.message ?? e}`);

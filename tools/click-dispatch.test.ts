@@ -42,6 +42,16 @@ function mainWindow() {
 	}]])));
 }
 
+// Steam's desktop chat: FriendStore.GetFriend(account).OpenChatDialog(main window browserInfo).
+// steam://friends/message would follow the overlay's default popup context instead.
+function desktopChat() {
+	Reflect.set(globalThis, 'SteamUIStore', { WindowStore: { MainWindowInstance: { params: { browserInfo: { m_unPID: 0 } } } } });
+	Reflect.set(globalThis, 'g_FriendsUIApp', { FriendStore: { GetFriend: (account: number) => ({
+		OpenChatDialog(info: any) { events.push(`chat:${account}:pid${info.m_unPID}`); },
+	}) } });
+}
+const openedChat = (steamid: string) => `chat:${BigInt(steamid) - 76561197960265728n}:pid0`;
+
 function envelope(fallback: string | null = null, captureAppId = 0): ClickEnvelope {
 	return { v: 1 as const, token: (++nextToken).toString(16).padStart(32, '0'), captureAppId, fallback, focus: 'main' as const };
 }
@@ -108,10 +118,11 @@ for (const running of [false, true]) {
 	test(`desktop chat fallback does not open main window (game running=${running})`, async () => {
 		Reflect.set(globalThis, 'g_PopupManager', popupManagerOf(new Map()));
 		sc.Overlay.GetOverlayBrowserInfo = async () => running ? [{ appID: 570 }] : [];
+		desktopChat();
 		const click = { ...envelope(chat('76561197982882208')), focus: 'chat' as const };
 		void dispatchClick(click);
 		await flush();
-		expect(events).toEqual(['url:steam://friends/message/76561197982882208']);
+		expect(events).toEqual([openedChat('76561197982882208')]);
 	});
 }
 
@@ -119,10 +130,11 @@ test('a backgrounded Gamescope host overrides stale Steam focus before replay', 
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	focusChanged(570);
 	hostFocus = 'desktop';
+	desktopChat();
 	const click = envelope(chat('76561198018634384'), 570);
 	capture(click, 'notificationtoasts_uid570-10000_uid100570');
 	await dispatchClick(click);
-	expect(events).toEqual(['url:steam://friends/message/76561198018634384', 'focus:main']);
+	expect(events).toEqual([openedChat('76561198018634384'), 'focus:main']);
 });
 
 for (const outcome of ['game', 'desktop', 'unknown', 'reject']) {
@@ -303,8 +315,9 @@ test('an overlay capture clicked with its game backgrounded uses desktop chat', 
 	const click = envelope(chat('76561198000000000'), 570);
 	capture(click, 'notificationtoasts_uid570-10001_uid100570');
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
+	desktopChat();
 	await dispatchClick(click);
-	expect(events).toEqual(['url:steam://friends/message/76561198000000000', 'focus:main']);
+	expect(events).toEqual([openedChat('76561198000000000'), 'focus:main']);
 });
 
 test('a tampered envelope cannot move a game callback onto desktop', async () => {

@@ -77,9 +77,6 @@ const toast: any = toastModule;
 		is(`unconfirmed toast surface is rejected: ${name}`, toast.captureAppIdFromToastName(name), null);
 	}
 	is('unknown popup is rejected', toast.captureAppIdFromToastName('SP Desktop'), null);
-	is('a replayed handler is the delivery', click.deliveryMode(envelope, true), 'replay');
-	is('no replay chooses the fallback', click.deliveryMode(envelope, false), 'fallback');
-	is('no replay and no fallback does nothing', click.deliveryMode({ ...envelope, fallback: null }, false), 'none');
 
 	// The fallback allowlist: only routes the plugin generates (docs/steam-routing.md).
 	const fallbackOf = (fallback: unknown) => click.decodeClickEnvelope(click.encodeClickEnvelope({ ...envelope, fallback }))?.fallback;
@@ -94,7 +91,9 @@ const toast: any = toastModule;
 		['steam://open/media', true],
 		['steam://open/media/?item=%7B%22type%22%3A%22clip%22%2C%22id%22%3A%22clip_1%22%7D', true],
 		['steam://store/570', true],
-		['action:media', false],
+		['steam://millennium/sidebar', true],
+		['steam://millennium/settings/plugins/disable', false],
+		['steam://millennium/settings/themes/enable/x', false],
 		['steam://flushconfig', false],
 		['steam://open/console', false],
 		['steam://millennium/../x', false],
@@ -106,6 +105,16 @@ const toast: any = toastModule;
 		test(`fallback ${route.slice(0, 60)} is ${allowed ? 'kept' : 'dropped, replay kept'}`, () => {
 			expect(fallbackOf(route)).toBe(allowed ? route : null);
 		});
+	}
+
+	// v0.2.0 notifications carried overlay calls; the restart that installs this build empties the stash.
+	for (const [legacy, route] of [
+		['action:media', 'steam://open/media'],
+		['action:requestplaytime', 'steam://open/main'],
+		['action:screenshot:abc_1', 'steam://open/media/?item=%7B%22type%22%3A%22screenshot%22%2C%22id%22%3A%22abc_1%22%7D'],
+		['action:chatroom:1:2', null],
+	] as const) {
+		test(`legacy ${legacy} falls back to ${route}`, () => expect(fallbackOf(legacy)).toBe(route));
 	}
 
 	is('friend messages focus chat', click.focusKindFor(8, envelope.fallback), 'chat');

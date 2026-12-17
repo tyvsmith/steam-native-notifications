@@ -66,7 +66,7 @@ payloads; missing required data can still prevent a call.
 | 42 | `RemoteClientStartStream` | nothing | none | client, bundle |
 | 43 | `StreamingClientConnection` | nothing | none | client, bundle |
 | 44 | `FamilyInvite` | family join page for that invite | `SteamWeb`: join page | server, bundle |
-| 45 | `PlaytimeWarning` | playtime dialog | `RequestPlaytimeDialog("manual")` | client, bundle |
+| 45 | `PlaytimeWarning` | playtime dialog | `steam://open/main`: no URL reaches the dialog | client, bundle |
 | 46 | `FamilyPurchaseRequest` | that purchase request’s cart page | `SteamWeb`: purchase request page | server, bundle |
 | 47 | `FamilyPurchaseRequestResponse` | family management, requests tab | `SteamWeb`: requests tab | server, bundle |
 | 48 | `ParentalFeatureRequest` | family management, requests tab | `SteamWeb`: requests tab | server, bundle |

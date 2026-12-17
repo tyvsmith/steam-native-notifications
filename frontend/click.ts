@@ -31,7 +31,8 @@ const MEDIA_ITEM = '%7B%22type%22%3A%22(?:screenshot|clip)%22%2C%22id%22%3A%22[A
  */
 const ROUTE = new RegExp(`^steam://(?:${[
 	'open/main',
-	'millennium/[A-Za-z0-9_\\-/]+',
+	// Navigation only: deeper settings paths enable or disable plugins and themes.
+	'millennium/(?:sidebar|settings/[A-Za-z0-9_-]+)',
 	'friends/message/\\d{17}',
 	'nav/games/details/\\d{1,10}',
 	'settings/(?:system|controller)',
@@ -71,6 +72,29 @@ export function clickUrlFor(
 	return { url, dropped: route !== fallback };
 }
 
+const MEDIA_ID = /^[A-Za-z0-9_.-]{1,128}$/;
+
+/**
+ * The desktop navigator's Media.Screenshot/Clip open the named Media dialog as
+ * `steam://open/media/?item=<json>`; without an id, the media grid.
+ */
+export function mediaRoute(type: 'screenshot' | 'clip', id: unknown): string {
+	if (typeof id !== 'string' || !MEDIA_ID.test(id)) return 'steam://open/media';
+	return `steam://open/media/?${new URLSearchParams({ item: JSON.stringify({ type, id }) })}`;
+}
+
+/**
+ * Builds up to v0.2.0 carried overlay calls as `action:` tokens, and their
+ * notifications outlive the restart that empties the replay stash. Group chat
+ * stays replay-only.
+ */
+function legacyAction(value: unknown): string | null {
+	const m = /^action:(?:(media|requestplaytime)|(screenshot|clip):([A-Za-z0-9_.-]{1,128}))$/.exec(String(value));
+	if (!m) return null;
+	if (m[1]) return m[1] === 'media' ? 'steam://open/media' : 'steam://open/main';
+	return mediaRoute(m[2] as 'screenshot' | 'clip', m[3]);
+}
+
 function validEnvelope(value: unknown): ClickEnvelope | null {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
 	const item = value as Record<string, unknown>;
@@ -86,8 +110,8 @@ function validEnvelope(value: unknown): ClickEnvelope | null {
 	) {
 		return null;
 	}
-	// An unlisted route (an older `action:` token included) keeps exact replay only.
-	const fallback = validRoute(item.fallback) ? item.fallback : null;
+	const route = legacyAction(item.fallback) ?? item.fallback;
+	const fallback = validRoute(route) ? route : null;
 	return { v: 1, token: item.token, captureAppId: item.captureAppId, fallback, focus: item.focus };
 }
 
@@ -141,14 +165,6 @@ export function clickEnvelopeFromSteamUrl(url: string): ClickEnvelope | null {
 		`^steam:\\/{1,2}${STEAM_URL_SECTION}\\/${STEAM_URL_RESOURCE}\/([A-Za-z0-9_-]+)\\/?$`,
 	).exec(String(url).trim());
 	return match ? decodeClickEnvelope(match[1]) : null;
-}
-
-export type DeliveryMode = 'replay' | 'fallback' | 'none';
-
-/** `replayed` already means the handler ran on its own capture surface. */
-export function deliveryMode(envelope: ClickEnvelope, replayed: boolean): DeliveryMode {
-	if (replayed) return 'replay';
-	return envelope.fallback ? 'fallback' : 'none';
 }
 
 /** Steam's chat-window notification types, by name so a renumbering cannot drift. */

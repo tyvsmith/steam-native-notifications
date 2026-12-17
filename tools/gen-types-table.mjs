@@ -132,7 +132,7 @@ const CATALOG = {
 	RemoteClientStartStream: { steam: 'nothing', route: 'none' },
 	StreamingClientConnection: { steam: 'nothing', route: 'none' },
 	FamilyInvite: { steam: 'family join page for that invite', route: '`SteamWeb`: join page', serverType: 16 },
-	PlaytimeWarning: { steam: 'playtime dialog', route: '`RequestPlaytimeDialog("manual")`' },
+	PlaytimeWarning: { steam: 'playtime dialog', route: '`steam://open/main`: no URL reaches the dialog' },
 	FamilyPurchaseRequest: { steam: 'that purchase request’s cart page', route: '`SteamWeb`: purchase request page', serverType: 17 },
 	FamilyPurchaseRequestResponse: { steam: 'family management, requests tab', route: '`SteamWeb`: requests tab', serverType: 19 },
 	ParentalFeatureRequest: { steam: 'family management, requests tab', route: '`SteamWeb`: requests tab', serverType: 15 },

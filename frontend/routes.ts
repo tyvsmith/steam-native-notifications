@@ -1,4 +1,4 @@
-import { validRoute } from './click';
+import { mediaRoute, validRoute } from './click';
 import { resolveUrl } from './urlstore';
 import { myProfilePath } from './identity';
 import { NOTIFICATION_TYPE_NAMES } from './generated/notifications';
@@ -56,17 +56,6 @@ function chatWith(person: PbValue | undefined): string | null {
 
 function app(appid: PbValue | undefined): string | null {
 	return typeof appid === 'number' && Number.isInteger(appid) && appid > 0 ? `steam://nav/games/details/${appid}` : null;
-}
-
-const MEDIA_ID = /^[A-Za-z0-9_.-]{1,128}$/;
-
-/**
- * The desktop navigator's Media.Screenshot/Clip open the named Media dialog as
- * `steam://open/media/?item=<json>`; without an id, the media grid.
- */
-function media(type: 'screenshot' | 'clip', id: unknown): string {
-	if (typeof id !== 'string' || !MEDIA_ID.test(id)) return 'steam://open/media';
-	return `steam://open/media/?${new URLSearchParams({ item: JSON.stringify({ type, id }) })}`;
 }
 
 /**
@@ -132,7 +121,7 @@ export function clientRoute(type: number, fields: Record<string, PbValue>): stri
 
 		// Screenshot `qji`: Media.Screenshot({state:{id: screenshot_handle}}).
 		case 14:
-			return media('screenshot', fields.screenshot_handle);
+			return mediaRoute('screenshot', fields.screenshot_handle);
 
 		// PlaytimeWarning `UMi`: RequestPlaytimeDialog("manual") posts a
 		// Parental message no steam:// URL sends; the main window is nearest.
@@ -143,7 +132,7 @@ export function clientRoute(type: number, fields: Record<string, PbValue>): stri
 		// Media.Clip({state:{id: clip_id}}).
 		case 56:
 		case 58:
-			return media('clip', fields.clip_id);
+			return mediaRoute('clip', fields.clip_id);
 
 		// Everything else is a dismiss-only toast, an explicit no-op, or a
 		// modal this plugin cannot reproduce. A type absent from the generated
@@ -267,7 +256,7 @@ export function serverRoute(n: ServerNotification): string | null {
 			return community ? steamWeb(`${community}my/tradehistory`) : null;
 
 		case 24: // Clip downloaded `eNi`: Media.Clip({state:{id: body.clip_id}})
-			return media('clip', body.clip_id);
+			return mediaRoute('clip', body.clip_id);
 
 		// RequestedGameAdded `BMi` calls App() only after Steam's package->app
 		// lookup, which is not reachable here: nothing.
