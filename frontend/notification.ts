@@ -1,5 +1,5 @@
 import { toastTree, type ToastTree } from './toast';
-import { validSteamUrl } from './click';
+import { validRoute } from './click';
 import { fieldsForType } from './generated/notifications';
 import {
 	DEFAULT_STEAM_ROUTE,
@@ -65,7 +65,7 @@ type MillenniumKind = 'MillenniumUpdate' | 'MillenniumAction' | 'MillenniumUnkno
 function millenniumFallback(data: unknown): { kind: MillenniumKind; route: string } {
 	try {
 		const toast = data as { title?: unknown; onClick?: unknown; activationUrl?: unknown } | null;
-		const activationUrl = validSteamUrl(toast?.activationUrl) ? toast.activationUrl : null;
+		const activationUrl = validRoute(toast?.activationUrl) ? toast.activationUrl : null;
 		if (activationUrl) {
 			return {
 				kind: activationUrl === MILLENNIUM_UPDATES_ROUTE ? 'MillenniumUpdate' : 'MillenniumAction',

@@ -29,10 +29,10 @@ function is(what: string, got: unknown, want: unknown): void {
 	test(what, () => { expect(got).toEqual(want as any); });
 }
 
-// The call Steam's toast handler makes (docs/steam-routing.md, catalog).
-const web = (url: string) => ({ call: 'SteamWeb', args: [url] });
-const chat = (steamid: string) => ({ call: 'ShowFriendChatDialog', args: [steamid] });
-const steamUrl = (url: string) => ({ call: 'ExecuteSteamURL', args: [url] });
+// The desktop route for the call Steam's toast handler makes (docs/steam-routing.md, catalog).
+const web = (url: string) => `steam://openurl/${url}`;
+const chat = (steamid: string) => `steam://friends/message/${steamid}`;
+const CLIP = 'steam://open/media/?item=%7B%22type%22%3A%22clip%22%2C%22id%22%3A%22clip_1%22%7D';
 
 // The templates a live client served (docs/steam-routing.md, "The URL store"),
 // and a well-formed identity: the same seed gen-types-table.mjs derives from.
@@ -46,106 +46,106 @@ const TEMPLATES = {
 urlstore.seedUrlTemplates(TEMPLATES);
 signIn('76561197960287930');
 
-// --- clientCall -----------------------------------------------------------
+// --- clientRoute -----------------------------------------------------------
 
 for (const type of [1, 15, 16]) {
-	is(`clientCall ${type} routes to the app's library page`,
-		routes.clientCall(type, { appid: 570 }), { call: 'App', args: [570] });
+	is(`clientRoute ${type} routes to the app's library page`,
+		routes.clientRoute(type, { appid: 570 }), 'steam://nav/games/details/570');
 }
 for (const type of [3, 4, 8, 17]) {
-	is(`clientCall ${type} opens chat (steamid as string)`,
-		routes.clientCall(type, { steamid: '76561198000000000' }), chat('76561198000000000'));
-	is(`clientCall ${type} opens chat (steamid as bigint)`,
-		routes.clientCall(type, { steamid: 76561198000000000n }), chat('76561198000000000'));
+	is(`clientRoute ${type} opens chat (steamid as string)`,
+		routes.clientRoute(type, { steamid: '76561198000000000' }), chat('76561198000000000'));
+	is(`clientRoute ${type} opens chat (steamid as bigint)`,
+		routes.clientRoute(type, { steamid: 76561198000000000n }), chat('76561198000000000'));
 }
-is('clientCall 5 resolves the achievements template',
-	routes.clientCall(5, { appid: 570 }),
+is('clientRoute 5 resolves the achievements template',
+	routes.clientRoute(5, { appid: 570 }),
 	web('https://steamcommunity.com/profiles/76561197960287930/stats/appid/570/achievements/'));
-is('clientCall 7 opens system settings', routes.clientCall(7, {}), { call: 'Settings', args: ['System'] });
-is('clientCall 61 opens controller settings', routes.clientCall(61, {}), { call: 'Settings', args: ['Controller'] });
-is('clientCall 10 opens the pending invites page',
-	routes.clientCall(10, {}),
+is('clientRoute 7 opens system settings', routes.clientRoute(7, {}), 'steam://settings/system');
+is('clientRoute 61 opens controller settings', routes.clientRoute(61, {}), 'steam://settings/controller');
+is('clientRoute 10 opens the pending invites page',
+	routes.clientRoute(10, {}),
 	web('https://steamcommunity.com/profiles/76561197960287930/friends/pending'));
-is('clientCall 9 (group chat) routes nothing', routes.clientCall(9, {}), null);
-is('clientCall unknown type opens Steam generally', routes.clientCall(999, {}), steamUrl('steam://open/main'));
+is('clientRoute 9 (group chat) routes nothing', routes.clientRoute(9, {}), null);
+is('clientRoute unknown type opens Steam generally', routes.clientRoute(999, {}), 'steam://open/main');
 
 // Null discipline: a rule missing its identity, template, or a well-formed
 // field must drop the route, never emit a broken URL.
 signIn(undefined);
-is('clientCall 5 without identity routes nothing', routes.clientCall(5, { appid: 570 }), null);
+is('clientRoute 5 without identity routes nothing', routes.clientRoute(5, { appid: 570 }), null);
 signIn('76561197960287930');
-is('clientCall 5 with a string appid routes nothing', routes.clientCall(5, { appid: '570' }), null);
-is('clientCall 5 with appid 0 routes nothing', routes.clientCall(5, { appid: 0 }), null);
-is('clientCall 3 rejects a non-17-digit steamid', routes.clientCall(3, { steamid: '12345' }), null);
+is('clientRoute 5 with a string appid routes nothing', routes.clientRoute(5, { appid: '570' }), null);
+is('clientRoute 5 with appid 0 routes nothing', routes.clientRoute(5, { appid: 0 }), null);
+is('clientRoute 3 rejects a non-17-digit steamid', routes.clientRoute(3, { steamid: '12345' }), null);
 urlstore.seedUrlTemplates({});
-is('clientCall 5 without templates routes nothing', routes.clientCall(5, { appid: 570 }), null);
-is('clientCall 10 without templates routes nothing', routes.clientCall(10, {}), null);
+is('clientRoute 5 without templates routes nothing', routes.clientRoute(5, { appid: 570 }), null);
+is('clientRoute 10 without templates routes nothing', routes.clientRoute(10, {}), null);
 urlstore.seedUrlTemplates(TEMPLATES);
 
-// --- serverCall -----------------------------------------------------------
+// --- serverRoute -----------------------------------------------------------
 
 function server(type: number, body: unknown = {}, url?: string): unknown {
-	return routes.serverCall({ type, body, url });
+	return routes.serverRoute({ type, body, url });
 }
 
-is('serverCall 2 Gift opens the pending gifts page',
+is('serverRoute 2 Gift opens the pending gifts page',
 	server(2), web('https://store.steampowered.com/gifts/'));
-is('serverCall 3 Comment appends the rollup url to community',
+is('serverRoute 3 Comment appends the rollup url to community',
 	server(3, {}, 'id/example/recommended/1/#comment_2'),
 	web('https://steamcommunity.com/id/example/recommended/1/#comment_2'));
-is('serverCall 3 Comment without a url routes nothing', server(3), null);
-is('serverCall 4 Item opens my inventory',
+is('serverRoute 3 Comment without a url routes nothing', server(3), null);
+is('serverRoute 4 Item opens my inventory',
 	server(4), web('https://steamcommunity.com/profiles/76561197960287930/inventory'));
-is('serverCall 5 FriendInvite opens the pending invites page',
+is('serverRoute 5 FriendInvite opens the pending invites page',
 	server(5), web('https://steamcommunity.com/profiles/76561197960287930/friends/pending'));
-is('serverCall 6 MajorSale opens the body link',
+is('serverRoute 6 MajorSale opens the body link',
 	server(6, { link: 'https://store.steampowered.com/sale/example/' }),
 	web('https://store.steampowered.com/sale/example/'));
-is('serverCall 6 without a link routes nothing', server(6), null);
+is('serverRoute 6 without a link routes nothing', server(6), null);
 const sample = (sampleCommand() as { server: { type: number; body: unknown } }).server;
-is('branded General sample opens Steam', server(sample.type, sample.body), web('steam://open/main'));
+is('branded General sample opens Steam', server(sample.type, sample.body), 'steam://open/main');
 
-is('serverCall 10 General opens the body link',
+is('serverRoute 10 General opens the body link',
 	server(10, { link: 'https://store.steampowered.com/news/' }),
 	web('https://store.steampowered.com/news/'));
-is('serverCall 10 without a link routes nothing', server(10), null);
-is('serverCall 8 Wishlist with several apps filters the wishlist to them',
+is('serverRoute 10 without a link routes nothing', server(10), null);
+is('serverRoute 8 Wishlist with several apps filters the wishlist to them',
 	server(8, { count: 2, appids: [10, 20] }),
 	web('https://store.steampowered.com/wishlist/profiles/76561197960287930/?wng=10,20#sort=discount'));
-is('serverCall 8 Wishlist with one app addresses it with ?appid=',
+is('serverRoute 8 Wishlist with one app addresses it with ?appid=',
 	server(8, { count: 1, appid: 1073390 }),
 	web('https://store.steampowered.com/wishlist/profiles/76561197960287930/?appid=1073390#sort=discount'));
-is('serverCall 9 TradeOffer opens my trade offers',
+is('serverRoute 9 TradeOffer opens my trade offers',
 	server(9), web('https://steamcommunity.com/profiles/76561197960287930/tradeoffers'));
-is('serverCall 11 HelpRequest opens the ticket wizard (number)',
+is('serverRoute 11 HelpRequest opens the ticket wizard (number)',
 	server(11, { ticket: 123 }), web('https://help.steampowered.com/en/wizard/HelpRequest/123'));
-is('serverCall 11 HelpRequest opens the ticket wizard (string)',
+is('serverRoute 11 HelpRequest opens the ticket wizard (string)',
 	server(11, { ticket: '123' }), web('https://help.steampowered.com/en/wizard/HelpRequest/123'));
-is('serverCall 12 AsyncGame opens my game notifications',
+is('serverRoute 12 AsyncGame opens my game notifications',
 	server(12), web('https://steamcommunity.com/my/gamenotifications/'));
-is('serverCall 14 ModeratorMsg opens the message',
+is('serverRoute 14 ModeratorMsg opens the message',
 	server(14, { msgid: 5 }), web('https://steamcommunity.com/my/moderatormessages/5'));
-is('serverCall 16 FamilyInvite opens the join page',
+is('serverRoute 16 FamilyInvite opens the join page',
 	server(16, { familyid: 9 }),
 	web('https://store.steampowered.com/account/familymanagement/join?invitation=9'));
-is('serverCall 17 FamilyPurchaseRequest opens that request',
+is('serverRoute 17 FamilyPurchaseRequest opens that request',
 	server(17, { familyid: 9, request_id: '42' }),
 	web('https://store.steampowered.com/cart/purchaserequest/9/42'));
-is('serverCall 17 without a request id routes nothing', server(17, { familyid: 9 }), null);
+is('serverRoute 17 without a request id routes nothing', server(17, { familyid: 9 }), null);
 for (const type of [15, 18, 19, 20, 21]) {
-	is(`serverCall ${type} opens the family requests tab`,
+	is(`serverRoute ${type} opens the family requests tab`,
 		server(type), web('https://store.steampowered.com/account/familymanagement?tab=requests'));
 }
-is('serverCall 28 PlaytestInvite opens the gated-access page',
+is('serverRoute 28 PlaytestInvite opens the gated-access page',
 	server(28, { appid: 1073390 }),
 	web('https://store.steampowered.com/account/gatedaccess?appid=1073390'));
-is('serverCall 28 without an appid routes nothing', server(28), null);
-is('serverCall 29 TradeReversal opens my trade history',
+is('serverRoute 28 without an appid routes nothing', server(28), null);
+is('serverRoute 29 TradeReversal opens my trade history',
 	server(29), web('https://steamcommunity.com/my/tradehistory'));
-is('serverCall 22 RequestedGameAdded routes nothing', server(22), null);
-is('serverCall 24 ClipDownloaded opens that clip',
-	server(24, { clip_id: 'clip_1' }), { call: 'Media.Clip', args: ['clip_1'] });
-is('serverCall unknown type opens Steam generally', server(999), steamUrl('steam://open/main'));
+is('serverRoute 22 RequestedGameAdded routes nothing', server(22), null);
+is('serverRoute 24 ClipDownloaded opens that clip',
+	server(24, { clip_id: 'clip_1' }), CLIP);
+is('serverRoute unknown type opens Steam generally', server(999), 'steam://open/main');
 
 // --- urlstore --------------------------------------------------------------
 
@@ -225,11 +225,12 @@ check('notification found up the fiber.return chain',
 
 is('a window with no fiber yields null', notification.notificationFromToast(toastWindow(null)), null);
 
-// Navigator calls with no URL form: Media items and the playtime dialog.
-is('screenshot with a handle opens the item', routes.clientCall(14, { screenshot_handle: 'h123' }), { call: 'Media.Screenshot', args: ['h123'] });
-is('screenshot without a handle falls back to the grid', routes.clientCall(14, {}), { call: 'Media.Grid', args: [] });
-is('playtime warning opens the dialog', routes.clientCall(45, {}), { call: 'RequestPlaytimeDialog', args: ['manual'] });
+// Media items open as the desktop navigator's Media dialog URL; the playtime dialog has no URL.
+is('screenshot with a handle opens the item', routes.clientRoute(14, { screenshot_handle: 'h123' }),
+	'steam://open/media/?item=%7B%22type%22%3A%22screenshot%22%2C%22id%22%3A%22h123%22%7D');
+is('screenshot without a handle falls back to the grid', routes.clientRoute(14, {}), 'steam://open/media');
+is('playtime warning opens the main window', routes.clientRoute(45, {}), 'steam://open/main');
 is('group chat message has no durable call with valid room coordinates',
-	routes.clientCall(9, { chat_group_id: '72124602', chat_id: '298064531' }), null);
-is('finished recording opens the clip', routes.clientCall(56, { clip_id: 'clip_1' }), { call: 'Media.Clip', args: ['clip_1'] });
-is('instant clip without an id falls back to the grid', routes.clientCall(58, {}), { call: 'Media.Grid', args: [] });
+	routes.clientRoute(9, { chat_group_id: '72124602', chat_id: '298064531' }), null);
+is('finished recording opens the clip', routes.clientRoute(56, { clip_id: 'clip_1' }), CLIP);
+is('instant clip without an id falls back to the grid', routes.clientRoute(58, {}), 'steam://open/media');

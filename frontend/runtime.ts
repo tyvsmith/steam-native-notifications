@@ -1,12 +1,12 @@
 import { dismissalFromTree } from './dismiss';
 import { notify } from './backend';
-import { clickUrlFor, newClickToken, type NavCall } from './click';
+import { clickUrlFor, newClickToken } from './click';
 import { typeName } from './generated/notifications';
 import { steamId } from './identity';
 import { notificationFromTree, type DecodedNotification } from './notification';
 import { dlog, safeJson } from './log';
 import { trackOverlayFocus } from './overlay';
-import { clientCall, DEFAULT_STEAM_ROUTE, serverCall, steamUrlCall } from './routes';
+import { clientRoute, DEFAULT_STEAM_ROUTE, serverRoute } from './routes';
 import { startDevControl } from './devfire';
 import { stashToast } from './replay';
 import { popupManager, type Registration, type SteamPopup } from './steam';
@@ -51,11 +51,11 @@ const delivered = new Set<string>();
 let identityReported = false;
 const registrations: Registration[] = [];
 
-function callFor(notification: DecodedNotification): NavCall | null {
-	if (notification.source === 'millennium') return steamUrlCall(notification.fallback);
+function routeFor(notification: DecodedNotification): string | null {
+	if (notification.source === 'millennium') return notification.fallback;
 	return notification.source === 'client'
-		? clientCall(notification.type, notification.fields)
-		: serverCall(notification.server);
+		? clientRoute(notification.type, notification.fields)
+		: serverRoute(notification.server);
 }
 
 // --------------------------------------------------------------------------
@@ -133,12 +133,12 @@ async function deliverToast(win: Window, toast: Toast, text: string): Promise<vo
 
 	let type: number | undefined;
 	let kind: string | undefined;
-	let call: NavCall | null = null;
+	let route: string | null = null;
 	try {
 		if (fromToast) {
 			type = fromToast.type;
 			kind = fromToast.source === 'millennium' ? fromToast.kind : typeName(type);
-			call = callFor(fromToast);
+			route = routeFor(fromToast);
             dlog(`from-toast ${name} type=${type} (${kind}) source=${fromToast.source}`, () => {
                 const detail = fromToast.source === 'server'
                     ? `server type=${fromToast.server.type} url=${fromToast.server.url ?? ''} body=${safeJson(fromToast.server.body)}`
@@ -149,12 +149,12 @@ async function deliverToast(win: Window, toast: Toast, text: string): Promise<vo
             });
 		} else {
 			kind = 'Unknown';
-			call = steamUrlCall(DEFAULT_STEAM_ROUTE);
+			route = DEFAULT_STEAM_ROUTE;
 			dlog(`from-toast ${name} unknown: no attached notification`);
 		}
 	} catch (e) {
 		dlog(`from-toast ${name} failed: (enable verboseDiagnostics for details)`, () => `from-toast ${name} failed: ${(e as Error)?.message ?? e}`);
-		call = null;
+		route = null;
 	}
 	// Capture the handler before any await: Steam may unmount this popup while
 	// settings or the backend are answering. A toast painted before the first
@@ -180,9 +180,9 @@ async function deliverToast(win: Window, toast: Toast, text: string): Promise<vo
 	if (!suppressed) {
 		try {
 			replayable = stashed ?? stash();
-			if (captureAppId !== null && (replayable || call)) {
-				const built = clickUrlFor(token, captureAppId, call, type);
-				if (built.dropped !== null) dlog(`click-bridge: durable call dropped for ${name}: invalid ${built.dropped}`);
+			if (captureAppId !== null && (replayable || route)) {
+				const built = clickUrlFor(token, captureAppId, route, type);
+				if (built.dropped) dlog(`click-bridge: durable route dropped for ${name}: not allowlisted`);
 				clickUrl = built.url;
 			}
 		} catch (e) {
@@ -195,7 +195,7 @@ async function deliverToast(win: Window, toast: Toast, text: string): Promise<vo
 	dlog(
         `toast ${name} -> ${safeJson({ type, kind, replayable, click: Boolean(clickUrl), ...policy })}` +
             (suppressed ? ' (suppressed: notifications off)' : ''),
-        () => `toast ${name} -> ${safeJson({ title, body, image, type, kind, replayable, call, click: Boolean(clickUrl), ...policy })}` +
+        () => `toast ${name} -> ${safeJson({ title, body, image, type, kind, replayable, route, click: Boolean(clickUrl), ...policy })}` +
 			(suppressed ? ` (suppressed: ${captureAppId === null ? 'unknown surface' : `${overlayCtx ? 'in-game' : 'desktop'} notifications off`})` : ''),
 	);
 	if (policy.sendNative) {
