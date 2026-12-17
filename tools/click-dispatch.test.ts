@@ -126,6 +126,20 @@ for (const running of [false, true]) {
 	});
 }
 
+// The URL would follow the overlay's popup context: unavailable desktop chat refuses instead.
+for (const [name, setup] of [
+	['no main window browserInfo', () => { desktopChat(); Reflect.set(globalThis, 'SteamUIStore', { WindowStore: { MainWindowInstance: { params: {} } } }); }],
+	['a blocked friend', () => { desktopChat(); Reflect.set(globalThis, 'g_FriendsUIApp', { FriendStore: { GetFriend: () => ({ OpenChatDialog: () => false }) } }); }],
+] as const) {
+	test(`chat fallback with ${name} opens nothing else`, async () => {
+		sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
+		setup();
+		await dispatchClick({ ...envelope(chat('76561197982882208')), focus: 'chat' });
+		await flush();
+		expect(events).toEqual([]);
+	});
+}
+
 test('a backgrounded Gamescope host overrides stale Steam focus before replay', async () => {
 	sc.Overlay.GetOverlayBrowserInfo = async () => [{ appID: 570 }];
 	focusChanged(570);
@@ -503,7 +517,7 @@ test('a newer chat focus supersedes an older unresolved conversation', async () 
 });
 
 test('an overlay replay cancels an earlier pending desktop chat raise', async () => {
- const desktopChat={...envelope(chat('76561197960265770')),focus:'chat' as const}; capture(desktopChat); await dispatchClick(desktopChat); await flush();
+ const chatClick={...envelope(chat('76561197960265770')),focus:'chat' as const}; capture(chatClick); await dispatchClick(chatClick); await flush();
  sc.Overlay.GetOverlayBrowserInfo=async()=>[{appID:570}]; focusChanged(570);
  const overlay=envelope(null,570); capture(overlay,'notificationtoasts_uid570-42_uid100570'); await dispatchClick(overlay); await flush();
  routedChatWindow(); await advance(100);
