@@ -3,9 +3,9 @@
 A Millennium plugin that mirrors Steam's in-client notification toasts to the
 desktop notification daemon, keeping the artwork and the click. Each click
 carries both Steam's exact captured handler token and a catalog-derived durable
-call: the navigator call Steam's own handler makes. The bridge replays Steam's
-handler only while the click surface still matches; otherwise, or after a Steam
-restart, it runs that call on the live surface's navigator.
+steam:// route: the desktop URL for the call Steam's own handler makes. The
+bridge replays Steam's handler only while the click surface still matches;
+otherwise, or after a Steam restart, it runs that route in the desktop client.
 
 This file is the working context that is not obvious from the code. The rest
 of the doc map: `docs/steam-routing.md` is the analysis of Steam's shipped UI
@@ -24,10 +24,10 @@ that differ per OS, and the delivery plan where nothing delivers yet).
 Steam renders a toast (its own CEF popup window)
   frontend/runtime.ts     hook g_PopupManager, wait for paint, read the DOM
   frontend/notification.ts decode Steam's attached notification
-  frontend/routes.ts      derive the durable navigator call from the decoded fields
+  frontend/routes.ts      derive the durable steam:// route from the decoded fields
   frontend/replay.ts      walk the toast's fiber tree, stash its click handler
   frontend/choose.ts      which handler a click may run (pure, offline-tested)
-  frontend/click.ts       make the versioned token/surface/call envelope
+  frontend/click.ts       make the versioned token/surface/route envelope
   backend/main.lua        marshal the payload to the helper
   tools/notify-action     Linux: live action launches the canonical Steam URL;
                           Quickshell also gets a fixed argv history hint
@@ -35,7 +35,7 @@ Steam renders a toast (its own CEF popup window)
   frontend/steamurl.ts    validate the URL and enter the shared dispatcher
   frontend/clickbridge.ts select replay or fallback for the live surface
        same surface       invoke the exact handler by random token
-       changed/restarted  run the durable call on the live surface's navigator
+       changed/restarted  run the durable route on the desktop
   backend/main.lua        Windows only: request one route-aware focus pulse
 ```
 
@@ -139,20 +139,18 @@ candidates), BFS downward collecting every function-valued
 A clickable notification crosses the positional RPC's url argument as
 `steam://steam-native-notifications/notification/<base64url-envelope>`, built
 by `frontend/click.ts`; both helpers check that one shape and pass it to the OS
-unchanged. The version-2
+unchanged. The version-1
 envelope contains a cryptographically random 128-bit replay token, capture
-surface appid (`0` for desktop), durable call or `null`, and the desktop
-window family (`main` or `chat`) used for replay preparation and platform focus.
-It contains no notification text or artwork. The call is `{call, args}`: a
-Steam method name and its arguments, both allowlisted by `frontend/click.ts`
-(`App`, `SteamWeb`, `Settings`, `Media.*`, `RequestPlaytimeDialog`,
-`ShowFriendChatDialog`, `ExecuteSteamURL`). Version-1 envelopes in daemon
-history carry the older steam:// route or action token and decode into the
-same calls (`docs/steam-routing.md`, "Version-1 fallbacks").
+surface appid (`0` for desktop), durable `fallback` route or `null`, and the
+desktop window family (`main` or `chat`) used for replay preparation and
+platform focus. It contains no notification text or artwork. The route must
+match the allowlist in `frontend/click.ts` (the shapes `routes.ts` generates,
+Millennium's routes, and http(s) pages through `steam://openurl/`); any other
+route, including an older `action:` token, decodes to `null` and keeps exact
+replay only.
 Known Steam types use only observed catalog calls; known inert types remain
-inert. A type absent from the catalog gets the neutral
-`ExecuteSteamURL("steam://open/main")` while its exact callback remains
-preferred.
+inert. A type absent from the catalog gets the neutral `steam://open/main`
+while its exact callback remains preferred.
 
 Millennium marks its synthetic notification object with `millennium: true`.
 An explicit, valid `data.activationUrl` is used when a future emitter supplies
@@ -174,22 +172,16 @@ needs the toast name's PID to equal the focused overlay PID, so a relaunched
 game or a second overlay of the same app falls back instead of running a
 handler bound to another process. Missing, malformed, or contradictory overlay discovery
 refuses dispatch. On a surface mismatch, missing stash entry, replay throw,
-or post-restart activation, it runs the durable call on the live surface:
-`SteamUIStore.WindowStore.GetOverlayInstance(appid, pid)`, with the focused
-overlay PID, yields the game's overlay instance (a missing or foreign one, by
-`m_unAppID` or `m_unPID`, refuses the click) and
-`MainWindowInstance` the desktop's, and the call runs
-on that instance's `Navigator` exactly as Steam's toast handler would. Where
-Steam's own in-game toast does nothing (the overlay navigator's `App` is an
-empty function), the replayed call does nothing too. Chat runs FriendsUI's
-`OpenChatDialog` with the instance's browserInfo and is refused in Big Picture;
-`ExecuteSteamURL` always runs on the desktop. A toast with neither a proved
-handler nor a call is inert. Group chat has exact replay only: its
+or post-restart activation, it runs the durable route through
+`SteamClient.URL.ExecuteSteamURL` in the desktop client, whatever the surface:
+an in-game click that cannot replay opens its page in the main window, not the
+overlay. A toast with neither a proved
+handler nor a route is inert. Group chat has exact replay only: its
 room dispatcher requires a toast's session-only browser context, with no
-verified replacement after a restart. A desktop navigator call awaits window
-creation, then a usable navigator (the rebuilt one after recreation; a timeout
-refuses), and Steam's dispatch result before requesting Windows focus; a failed dispatch
-or window timeout does not request focus. Clicks arrive through the URL handler;
+verified replacement after a restart. A route other than chat awaits window
+creation (a timeout refuses), and every route awaits Steam's dispatch result
+before requesting Windows focus; a failed dispatch or window timeout does not
+request focus. Clicks arrive through the URL handler;
 the legacy click-file input and its polling bridge have been removed.
 
 The replay stash holds the latest 256 chosen closures for the Steam session;
@@ -269,19 +261,17 @@ appends there too when it refuses a platform:
 |---|---|
 | `from-toast <name> type=N (Name) source=...` | extraction worked; client payloads include schema-decoded named fields; unknown and Millennium sources are named explicitly |
 | `from-toast <name> unknown: no attached notification` | decoding could not identify the toast; exact replay plus `steam://open/main` remain available |
-| `toast <name> -> {...}` | delivered; reports replayability, the durable call, and whether a click envelope was attached |
+| `toast <name> -> {...}` | delivered; reports replayability, the durable route, and whether a click envelope was attached |
 | `toast <name> -> {...} (suppressed: ... notifications off)` | the surface toggle left this toast to Steam |
 | `replay: candidates <name> n=K stashed=onClick@D (twin\|sole)` | the walk found and proved a handler |
 | `replay: candidates ... n=0 (no fiber key ...)` | the `__reactFiber` convention moved |
 | `replay: candidates ... portal=miss` | the HostPortal boundary moved (walked the fallback root) |
-| `replay: candidates ... stashed=none (ambiguous)` | no handler is provable; only a verified catalog call can act |
+| `replay: candidates ... stashed=none (ambiguous)` | no handler is provable; only a verified catalog route can act |
 | `replay: candidate <name> #i ...` | per-candidate detail, logged only on anomaly and capped |
 | `click-bridge: replay token=<prefix>` | matching-surface exact replay ran |
-| `click-bridge: fallback <call>` | the durable call was attempted; later window or navigator failures can refuse it |
-| `click-bridge: durable call dropped for <name>: invalid <call>` | capture generated a call the envelope refuses; the click keeps exact replay only |
-| `click-bridge: no verified fallback token=<prefix>` | replay was unavailable and no safe call exists |
-| `navigator: <type>.<call> appid=N` / `navigator: chat appid=N` | the call ran on that surface's navigator (`desktop`, `desktopoverlay`, `gamepad`, `gamepadoverlay`) |
-| `navigator: <call> refused: <reason>` / `unavailable` / `failed` | the call could not run: window instance or method missing, Big Picture chat, or Steam threw |
+| `click-bridge: fallback dispatch` | the durable route was attempted; a window timeout or Steam's refusal can still stop it |
+| `click-bridge: durable route dropped for <name>: not allowlisted` | capture generated a route the envelope refuses; the click keeps exact replay only |
+| `click-bridge: no verified fallback token=<prefix>` | replay was unavailable and no safe route exists |
 | `steam-url: registered steam://steam-native-notifications/notification/<payload>` | the canonical activation handler attached |
 | `steam-url: click token=<prefix>` | the OS activation URL decoded and entered dispatch |
 | `replay: invoke <name> onClick@D age=Ns` then `-> returned without throwing` | the click ran |
@@ -303,7 +293,7 @@ action.
 
 - Exact handlers are frozen to their capture surface. The bridge checks before
   invoking and uses the durable catalog against current focus when it differs.
-  Known notifications without a verified call still fail closed after a
+  Known notifications without a verified route still fail closed after a
   surface change or Steam restart. Types absent from the catalog open Steam
   generally instead.
 - Windows focus is a reversible topmost pulse after a dispatched desktop click.
@@ -429,15 +419,15 @@ frontend/notification.ts  React tree -> typed notification (feeds the log)
 frontend/toasttext.ts      preserve rendered localized copy; split title/body
 frontend/click.ts         validate/encode the durable click envelope
 frontend/replay.ts        stash Steam's handler by random token; invoke it
-frontend/routes.ts        verified durable call catalog
+frontend/routes.ts        verified durable route catalog
 frontend/choose.ts        which handler a click may invoke (pure, offline-tested)
 frontend/fiber.ts         the __reactFiber discovery both walkers share
 frontend/toast.ts         a toast's name parsed once; its portal-rooted fiber tree
 frontend/steam.ts         g_PopupManager lookups: findPopup, mainWindow
 frontend/log.ts           dlog/safeJson
 frontend/logvocab.ts      the log-prefix vocabulary tools/capture greps
-frontend/clickbridge.ts   replay on matching surface; durable call on the live surface otherwise
-frontend/overlay.ts       click surface from live focus; navigator and chat calls on it
+frontend/clickbridge.ts   replay on matching surface; durable route on the desktop otherwise
+frontend/overlay.ts       click surface from live focus
 frontend/backend.ts       the typed ffi bridge to backend/main.lua
 frontend/devfire.ts       tools/fire door, gated by a setting
 frontend/SettingsPanel.tsx settings panel, built from Millennium's components

@@ -1,10 +1,10 @@
 # Steam's own notification routing
 
 What Steam does when a notification toast is clicked, read out of the shipped
-UI bundle rather than guessed. Every durable call this plugin emits cites a row
+UI bundle rather than guessed. Every durable route this plugin emits cites a row
 here.
 
-Provenance: the catalogs, the navigator table and the chat call were re-read
+Provenance: the catalogs and the chat call were re-read
 2026-12-13 from `~/.local/share/Steam/steamui/chunk~5ad53110ba.js` (sha256
 begins `8651aaf067e18358`, one minified line; search with `grep -a` or Python).
 Minified identifiers (`dNi`, `gMi`, `Dk`, ...) change between Steam builds; the
@@ -91,89 +91,35 @@ From outside, `profiles/<steamid64>` is the same prefix — verified:
 achievements page (`/id/<vanity>/stats/<game>?tab=achievements`, 200). The
 plugin substitutes it that way.
 
-## The navigator calls this plugin replays
+## The desktop routes this plugin runs
 
-A durable click runs the call Steam's handler would make, on the navigator of
-the surface the click lands on. For a game that is
-`window.SteamUIStore.WindowStore.GetOverlayInstance(appid, pid)` with the
-focused overlay PID, as Steam's own focus test calls it
-(`GetOverlayInstance(GetFocusedOverlayAppID(), GetFocusedOverlayPID())`);
-PID 0 would match the newest overlay of the app. Its
-`params.browserInfo.m_unAppID` and `m_unPID` must equal both; for the desktop it is
-`WindowStore.MainWindowInstance`. `GetOverlayInstanceWithFallback` is not used:
-it answers `n ?? this.MainWindowInstance`, which would move an in-game click
-onto the desktop when the overlay is gone. `instance.Navigator` is the
-navigator Steam's toasts rendered with there.
-The envelope names the call and its arguments; `frontend/click.ts` allowlists
-both. Each navigator kind implements the calls differently, and the plugin
-leaves that to Steam:
+Once exact replay is gone, a click runs one steam:// route through
+`SteamClient.URL.ExecuteSteamURL` in the desktop client, whatever surface the
+click lands on. Each route is the desktop form of the call Steam's handler
+makes; `frontend/click.ts` allowlists the shapes.
 
-| call | `desktop` (`tBi`) | `desktopoverlay` (`BBi`) | `gamepad` / `gamepadoverlay` (`Lxa`) |
-|---|---|---|---|
-| `App(appid)` | library page; `beforeNavigate` runs `EnsureMainWindowCreated` | **empty function** | library page |
-| `SteamWeb(url)` | a `steam://` URL is set as `location.href`; anything else opens in the main window's browser (`GJr`) | `DesktopOverlay.AddWebPageRequest(url)` | GamepadUI SteamWeb route |
-| `Settings(page)` | the settings dialog (`eBi`) | `DesktopOverlay.ShowSettings(page)` | Settings route |
-| `Media.Grid/Screenshot/Clip` | `Media` named dialog | `DesktopOverlay.ShowMedia(...)` | Media route; `Grid` reads `e.state` unguarded, so it gets `{}` |
-| `RequestPlaytimeDialog(mode)` | `fdn`: `Messaging.PostMessage("Parental", "PlaytimeExhausted", mode)` | modal `requestplaytime` on the activate-overlay store's dialog list | `fdn` |
+| call | route | evidence |
+|---|---|---|
+| `App(appid)` | `steam://nav/games/details/<appid>` | Steam's own "View in library" link; observed for DownloadCompleted |
+| `SteamWeb(url)` | `steam://openurl/<url>`; a steam:// body link as itself | desktop `SteamWeb` (`sBi`) sets steam:// as `location.href`; `openurl` handler (`Eha`) calls `SteamWeb` |
+| `Settings(page)` | `steam://settings/system`, `steam://settings/controller` | `settings` handler (`Xha`) maps through `lKr` to the same `eBi(page)` the desktop navigator calls |
+| `Media.Screenshot/Clip(id)` | `steam://open/media/?item={"type":..,"id":..}` (URL-encoded) | desktop `Media.*` calls `openNamedDialog("Media", {item})`, which sets exactly that URL (`qWr`, `YWr`) |
+| `Media.Grid` (no id) | `steam://open/media` | same dialog without an item |
+| `ShowFriendChatDialog(steamid)` | `steam://friends/message/<steamid64>` | FriendsUI's handler runs `ShowFriendChatDialog` with `btakefocus` |
+| `RequestPlaytimeDialog("manual")` | `steam://open/main` | posts `Parental`/`PlaytimeExhausted` (`fdn`); no URL reaches it |
 
-So Steam's own in-game library-page click does nothing, and the plugin's does
-nothing for the same reason. HardwareUpdateAvailable asks for `"System"`
-instead of `"Controller"` in Big Picture (`gMi`: `useInGamepadUI() ?
-Settings("System") : Settings("Controller")`); the bridge applies that when the
-navigator's `type` is `gamepad` or `gamepadoverlay` (Steam's `O9`).
+Two destinations are not Steam toast calls: `steam://open/main` for a type
+absent from the catalog, and Millennium's `steam://millennium/...` routes.
+Server body links keep only `steam://open/main`,
+`steam://open/apprunningcontrols` and `steam://store/<appid>`.
 
-Chat is not a navigator call. `jF.ShowFriendChatDialog(instance, steamid)`
-(search `ShowFriendChatDialog(e,t){let n=e.Navigator`) opens the Quick Access
-menu for a gamepad navigator and otherwise runs
-`FriendStore.GetFriend(account)?.OpenChatDialog(instance.params.browserInfo)`.
-The plugin repeats the second branch on the surface instance and refuses Big
-Picture: the Quick Access store is not reachable from here.
-
-Two destinations are not Steam toast calls at all and run through
-`SteamClient.URL.ExecuteSteamURL` on the desktop, whatever the surface:
-`steam://open/main` for a type absent from the catalog, and Millennium's
-`steam://millennium/...` routes. Nothing else is executable.
-
-`SteamWeb` takes http(s) pages and only the steam:// destinations observed in
-Steam's handlers and server body links: `steam://open/main`,
-`steam://open/apprunningcontrols` (`fMi`) and `steam://store/<appid>`. A body
-link outside that set routes nothing.
-
-The activate-overlay store refuses requests unless `MainInstanceUIMode` is 7
-(desktop) or 4 (Big Picture). Steam's toast handlers call the navigator
-directly and never pass that gate, so the replayed calls do not apply it.
-
-The main window is the main instance's `BrowserWindow`, else the popup Steam
-names `SP Desktop` or, in Big Picture, `SP BPM`. When it was closed to the
-tray, the desktop path first runs `steam://open/main` and waits for the
-window. A desktop navigator call then waits for a usable navigator: after
-recreation only the rebuilt one, since the old one is bound to the closed
-window's router. A timeout refuses the click. URL execution and replay
-preparation wait for the window only.
-
-### Version-1 fallbacks
-
-Envelopes written before the navigator calls carry a steam:// route or action
-token. They remain in notification-daemon history, so `frontend/click.ts`
-decodes them into the call each route stood for:
-
-| version-1 fallback | call |
-|---|---|
-| `steam://friends/message/<steamid64>` | `ShowFriendChatDialog(<steamid64>)` |
-| `steam://openurl/<url>` | `SteamWeb(<url>)` |
-| `steam://nav/games/details/<appid>` | `App(<appid>)` |
-| `steam://settings/system`, `steam://settings/controller` | `Settings("System")`, `Settings("Controller")` |
-| `steam://open/main`, `steam://millennium/...` | `ExecuteSteamURL(<route>)` |
-| another raw steam:// body link (server General/MajorSale), e.g. `steam://store/570` | `SteamWeb(<link>)`, within the SteamWeb policy |
-| `action:media` | `Media.Grid` |
-| `action:screenshot:<id>`, `action:clip:<id>` | `Media.Screenshot(<id>)`, `Media.Clip(<id>)` |
-| `action:requestplaytime` | `RequestPlaytimeDialog("manual")` |
-| `action:chatroom:...` and anything else | none; exact replay only |
-
-The route forms were themselves the steam:// equivalents of these calls: the
-desktop protocol handlers for `nav/games`, `openurl` and `settings` reach the
-same library navigation, `SteamWeb` and settings opener, and
-`friends/message` runs `ShowFriendChatDialog`.
+Running everything on the desktop gives up the in-game targets: Steam's own
+overlay toast opens web pages, settings and media in the overlay, while a
+fallback here opens them in the main window. Chat runs without preparing the
+main window; every other route first opens or raises it and, when it was
+closed to the tray, waits for it to appear. Version-1 envelopes in daemon
+history already carry these routes; an older `action:` token decodes to no
+fallback, so those clicks keep exact replay only.
 
 Millennium commit `5cbebb86628767f365de987c451a2839afe153bc` marks synthetic
 notifications with `millennium: true`. Its
@@ -230,9 +176,8 @@ runs unfocused).
 `steam://overlay` command is gone from current binaries; an externally invoked
 `steam://openexternalforpid` never reaches its JS handler (the client raises
 its main window over the game instead); even a bare `steam://openurl/`
-navigates the desktop client and raises it over the game. The overlay is
-driven from inside the shared JS context, through the surface instance's
-navigator (above).
+navigates the desktop client and raises it over the game. Only exact replay
+acts in the overlay; every fallback runs on the desktop (above).
 
 - **Group-chat durability limit**: `ShowChatRoomGroupDialog` needs the toast
   popup's own `params.browserInfo`, read from a provider *above* the
@@ -282,7 +227,7 @@ Components are what `dNi` returns for each type in the 2026-12-13 bundle.
 | 53 | RequestedGameAdded | `Dk().App(appid)` after a package→app lookup (`BMi`) | none: the lookup is not reachable |
 | 54 | ClipDownloaded | `Dk().Media.Clip({state:{id: body.clip_id}})` (`eNi`) | see server 24 |
 | 56, 58 | GameRecordingStop/InstantClip | `Dk().Media.Clip({state:{id: clip_id}})` (`rNi`, `iNi`) | `Media.Clip(id)`; `Media.Grid` without an id |
-| 61 | HardwareUpdateAvailable | `Dk().Settings(useInGamepadUI() ? "System" : "Controller")` (`gMi`) | `Settings("Controller")`; `"System"` on a gamepad navigator |
+| 61 | HardwareUpdateAvailable | `Dk().Settings(useInGamepadUI() ? "System" : "Controller")` (`gMi`) | `Settings("Controller")` |
 | 62 | ControllerLowBattery | dismiss only (`cMi`) | none |
 | 63, 64 | ControllerConnected/Disconnected | none (`lMi`, `uMi`) | none |
 | 65–67 | not in the vendored proto | logged-in-user toast (`dMi`), `SteamWeb("steam://open/apprunningcontrols")` (`fMi`), gamepad Account route (`aNi`) | `ExecuteSteamURL("steam://open/main")` (absent from the catalog) |
@@ -393,8 +338,8 @@ account's persona loaded (a friend works), FriendInvite needs the requestor's.
    yes: every web-bound click Steam performs already goes through
    `steam://openurl/` (that is what `SteamWeb` emits), and `steam://url/<Name>`
    resolves through the same `SteamClient.URL` table the components use. This
-   plugin resolves templates at capture time, but delivers the navigator call
-   itself, because only the surface navigator reaches the overlay.
+   plugin resolves templates at capture time and runs the route through
+   `SteamClient.URL.ExecuteSteamURL` on the desktop.
 3. **Do the types group?** Yes, but the real split is client-handled vs
    server-webbed, then by activate primitive: chat-dialog types, library-nav
    types, URL types, settings types, modal types, and inert types. The

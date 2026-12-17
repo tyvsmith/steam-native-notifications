@@ -3,9 +3,9 @@
 # Notification types
 
 Every value of `EClientNotificationType`: what Steam's own toast click does,
-and the durable call this plugin replays once Steam's exact handler is gone.
-Each call is the one Steam's handler makes on the clicked surface's navigator
-(or FriendsUI, for chat). The actions were read out of Steam's shipped UI
+and the durable call this plugin runs once Steam's exact handler is gone.
+Each call is the one Steam's handler makes, run on the desktop as its steam://
+route (`docs/steam-routing.md`). The actions were read out of Steam's shipped UI
 bundle; `docs/steam-routing.md` is the analysis this table summarizes, with
 the citations. "observed" rows were additionally clicked on a real client with
 a Steam window focused. The count runs the routing rules with valid sample
@@ -16,7 +16,7 @@ payloads; missing required data can still prevent a call.
 - Exact replay is independent of this catalog: a proved callback can run on its
   captured surface during the same Steam session even when this table says none
 - A client type absent from this generated catalog falls back only to
-  `ExecuteSteamURL("steam://open/main")` on the desktop; known inert types remain inert
+  `steam://open/main` on the desktop; known inert types remain inert
 - Group chat has no durable call; its room dispatcher needs session-only
   toast context, so a missing callback or changed surface leaves the click inert
 - "server" types arrive from the web notification system; their payload is
@@ -82,7 +82,7 @@ payloads; missing required data can still prevent a call.
 | 58 | `GameRecordingInstantClip` | that clip in the Media dialog | `Media.Clip(<clip_id>)`; `Media.Grid` without a clip id | client, bundle |
 | 59 | `PlaytestInvite` | gated-access page for the app | `SteamWeb`: gated-access page | server, bundle |
 | 60 | `TradeReversal` | your trade history page | `SteamWeb`: trade history | server, bundle |
-| 61 | `HardwareUpdateAvailable` | Settings → Controller (desktop) | `Settings("Controller")`; `"System"` on a Big Picture navigator | client, bundle |
+| 61 | `HardwareUpdateAvailable` | Settings → Controller (desktop) | `Settings("Controller")` | client, bundle |
 | 62 | `ControllerLowBattery` | dismiss only | none | client, bundle |
 | 63 | `ControllerConnected` | nothing | none | client, bundle |
 | 64 | `ControllerDisconnected` | nothing | none | client, bundle |
