@@ -6,7 +6,7 @@
  */
 export function steamId(): string | null {
 	try {
-		const id: unknown = Reflect.get(globalThis, 'App')?.m_CurrentUser?.strSteamID;
+		const id: unknown = Reflect.get(globalThis, 'App')?.GetCurrentUser?.()?.strSteamID;
 		return typeof id === 'string' && /^\d{17}$/.test(id) ? id : null;
 	} catch {
 		return null;

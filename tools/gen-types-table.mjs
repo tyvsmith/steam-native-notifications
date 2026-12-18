@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Generate docs/notification-types.md: every notification type, what Steam's
- * own toast click does, and which durable fallbacks this plugin can derive.
+ * own toast click does, and which durable call this plugin can derive.
  *
  * The type list and payload fields come from the vendored .proto. The prose
  * (what Steam's click does, and why) comes from reading Steam's shipped UI
@@ -20,7 +20,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as routes from '../frontend/routes.ts';
 import * as urlstore from '../frontend/urlstore.ts';
-import * as identity from '../frontend/identity.ts';
 import { parseProto } from './proto.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -40,7 +39,7 @@ urlstore.seedUrlTemplates({
 	PendingGift: 'https://store.steampowered.com/gifts/',
 	SteamIDAchievementsPage: 'https://steamcommunity.com/%mystuff%/stats/appid/%p1%/achievements/',
 });
-identity.setIdentity('76561197960287930');
+Reflect.set(globalThis, 'App', { GetCurrentUser: () => ({ strSteamID: '76561197960287930' }) });
 
 // Synthesized payloads: for client types, per-field by name; for server types,
 // the body_data fields each rule reads (docs/steam-routing.md, server catalog).
@@ -53,6 +52,8 @@ const SYNTH_FIELD = {
 	chat_id: '8',
 };
 const SYNTH_BODY = {
+	17: { familyid: 9, request_id: 42 },
+	24: { clip_id: '456' },
 	6: { link: 'https://store.steampowered.com/sale/example/' },
 	8: { appid: 1073390, count: 1 },
 	10: { link: 'https://store.steampowered.com/news/' },
@@ -74,9 +75,7 @@ function deriveRoute(type, entry) {
 	const message = messages[`CClientNotification${type.name}`] ?? {};
 	const fields = {};
 	for (const { name } of Object.values(message)) fields[name] = SYNTH_FIELD[name] ?? 1;
-	const route = routes.clientRoute(type.index, fields);
-	const action = routes.clientOverlayAction(type.index, fields);
-	return route ?? (action ? `action:${action}` : null);
+	return routes.clientRoute(type.index, fields);
 }
 
 /**
@@ -91,65 +90,65 @@ function deriveRoute(type, entry) {
  *               is eSource=2 and routes through serverRoute, not clientRoute
  */
 const CATALOG = {
-	DownloadCompleted: { steam: 'library page for the game', route: '`steam://nav/games/details/<appid>`', observed: true },
-	FriendInvite: { steam: 'client no-op; arrives as server FriendInvite instead', route: '`steam://openurl/` + pending invites page', serverType: 5 },
-	FriendInGame: { steam: 'chat dialog with that friend', route: '`steam://friends/message/<steamid>`' },
-	FriendOnline: { steam: 'chat dialog with that friend', route: '`steam://friends/message/<steamid>`', observed: true },
-	Achievement: { steam: 'the game’s achievements page (URL store)', route: '`steam://openurl/` + resolved `SteamIDAchievementsPage`' },
+	DownloadCompleted: { steam: 'library page for the game', route: '`App(<appid>)`', observed: true },
+	FriendInvite: { steam: 'client no-op; arrives as server FriendInvite instead', route: '`SteamWeb`: pending invites page', serverType: 5 },
+	FriendInGame: { steam: 'chat dialog with that friend', route: '`ShowFriendChatDialog(<steamid>)`' },
+	FriendOnline: { steam: 'chat dialog with that friend', route: '`ShowFriendChatDialog(<steamid>)`', observed: true },
+	Achievement: { steam: 'the game’s achievements page (URL store)', route: '`SteamWeb`: resolved `SteamIDAchievementsPage`' },
 	LowBattery: { steam: 'dismiss only', route: 'none' },
-	SystemUpdate: { steam: 'Settings → System', route: '`steam://settings/system`' },
-	FriendMessage: { steam: 'chat dialog with the sender', route: '`steam://friends/message/<steamid>`', observed: true },
+	SystemUpdate: { steam: 'Settings → System', route: '`Settings("System")`' },
+	FriendMessage: { steam: 'chat dialog with the sender', route: '`ShowFriendChatDialog(<steamid>)`', observed: true },
 	GroupChatMessage: { steam: 'that chat room’s dialog', route: 'none; exact replay only, because the room dispatcher requires session-only toast context' },
-	FriendInviteRollup: { steam: 'pending-invites dialog', route: '`steam://openurl/` + pending invites page' },
+	FriendInviteRollup: { steam: 'pending-invites dialog', route: '`SteamWeb`: pending invites page' },
 	FamilySharingStopPlaying: { steam: 'nothing', route: 'none' },
-	Screenshot: { steam: 'that screenshot in the Media dialog', route: '`action:screenshot:<screenshot_handle>`; `action:media` without a handle' },
-	CloudSyncFailure: { steam: 'library page for the game', route: '`steam://nav/games/details/<appid>`' },
-	CloudSyncConflict: { steam: 'library page for the game', route: '`steam://nav/games/details/<appid>`' },
-	IncomingVoiceChat: { steam: 'chat dialog; does not accept the call', route: '`steam://friends/message/<steamid>`', observed: true },
+	Screenshot: { steam: 'that screenshot in the Media dialog', route: '`Media.Screenshot(<screenshot_handle>)`; `Media.Grid` without a handle' },
+	CloudSyncFailure: { steam: 'library page for the game', route: '`App(<appid>)`' },
+	CloudSyncConflict: { steam: 'library page for the game', route: '`App(<appid>)`' },
+	IncomingVoiceChat: { steam: 'chat dialog; does not accept the call', route: '`ShowFriendChatDialog(<steamid>)`', observed: true },
 	ClaimSteamDeckRewards: { steam: 'account page (renders only with a Deck)', route: 'none' },
-	GiftReceived: { steam: 'client no-op; arrives as server Gift instead', route: '`steam://openurl/` + resolved `PendingGift`', serverType: 2 },
-	ItemAnnouncement: { steam: 'client no-op; arrives as server Item instead', route: '`steam://openurl/` + my inventory', serverType: 4 },
+	GiftReceived: { steam: 'client no-op; arrives as server Gift instead', route: '`SteamWeb`: resolved `PendingGift`', serverType: 2 },
+	ItemAnnouncement: { steam: 'client no-op; arrives as server Item instead', route: '`SteamWeb`: my inventory', serverType: 4 },
 	HardwareSurvey: { steam: 'survey modal', route: 'none' },
 	LowDiskSpace: { steam: 'confirmation dialog, OK opens Settings → Storage', route: 'none' },
 	BatteryTemperature: { steam: 'dismiss only', route: 'none' },
 	DockUnsupportedFirmware: { steam: 'firmware modal', route: 'none' },
 	PeerContentUpload: { steam: 'nothing (no component)', route: 'none' },
 	CannotReadControllerGuideButton: { steam: 'info modal', route: 'none' },
-	Comment: { steam: 'the commented page (server URL)', route: '`steam://openurl/` + community + notification url', serverType: 3 },
-	Wishlist: { steam: 'wishlist or the app’s store page (server data)', route: '`steam://openurl/` + wishlist/store page', serverType: 8 },
-	TradeOffer: { steam: 'your trade offers page', route: '`steam://openurl/` + trade offers page', serverType: 9 },
-	AsyncGame: { steam: 'your game notifications page', route: '`steam://openurl/` + game notifications page', serverType: 12 },
-	General: { steam: 'the link in the notification body', route: '`steam://openurl/` + body link', serverType: 10 },
-	HelpRequest: { steam: 'that help ticket’s wizard page', route: '`steam://openurl/` + ticket page', serverType: 11 },
+	Comment: { steam: 'the commented page (server URL)', route: '`SteamWeb`: community + notification url', serverType: 3 },
+	Wishlist: { steam: 'wishlist or the app’s store page (server data)', route: '`SteamWeb`: wishlist/store page', serverType: 8 },
+	TradeOffer: { steam: 'your trade offers page', route: '`SteamWeb`: trade offers page', serverType: 9 },
+	AsyncGame: { steam: 'your game notifications page', route: '`SteamWeb`: game notifications page', serverType: 12 },
+	General: { steam: 'the link in the notification body', route: '`SteamWeb`: body link', serverType: 10 },
+	HelpRequest: { steam: 'that help ticket’s wizard page', route: '`SteamWeb`: ticket page', serverType: 11 },
 	OverlaySplashScreen: { steam: 'explicit no-op', route: 'none' },
 	BroadcastAvailableToWatch: { steam: 'explicit no-op', route: 'none' },
 	TimedTrialRemaining: { steam: 'explicit no-op', route: 'none' },
 	LoginRefresh: { steam: 'explicit no-op', route: 'none' },
-	MajorSale: { steam: 'the link in the notification body', route: '`steam://openurl/` + body link', serverType: 6 },
+	MajorSale: { steam: 'the link in the notification body', route: '`SteamWeb`: body link', serverType: 6 },
 	TimerExpired: { steam: 'explicit no-op', route: 'none' },
-	ModeratorMsg: { steam: 'that moderator message', route: '`steam://openurl/` + message page', serverType: 14 },
+	ModeratorMsg: { steam: 'that moderator message', route: '`SteamWeb`: message page', serverType: 14 },
 	SteamInputActionSetChanged: { steam: 'nothing', route: 'none' },
 	RemoteClientConnection: { steam: 'nothing', route: 'none' },
 	RemoteClientStartStream: { steam: 'nothing', route: 'none' },
 	StreamingClientConnection: { steam: 'nothing', route: 'none' },
-	FamilyInvite: { steam: 'family join page for that invite', route: '`steam://openurl/` + join page', serverType: 16 },
-	PlaytimeWarning: { steam: 'playtime dialog', route: '`action:requestplaytime`' },
-	FamilyPurchaseRequest: { steam: 'family management, requests tab', route: '`steam://openurl/` + requests tab', serverType: 17 },
-	FamilyPurchaseRequestResponse: { steam: 'family management, requests tab', route: '`steam://openurl/` + requests tab', serverType: 19 },
-	ParentalFeatureRequest: { steam: 'family management, requests tab', route: '`steam://openurl/` + requests tab', serverType: 15 },
-	ParentalPlaytimeRequest: { steam: 'family management, requests tab', route: '`steam://openurl/` + requests tab', serverType: 18 },
+	FamilyInvite: { steam: 'family join page for that invite', route: '`SteamWeb`: join page', serverType: 16 },
+	PlaytimeWarning: { steam: 'playtime dialog', route: '`steam://open/main`: no URL reaches the dialog' },
+	FamilyPurchaseRequest: { steam: 'that purchase request’s cart page', route: '`SteamWeb`: purchase request page', serverType: 17 },
+	FamilyPurchaseRequestResponse: { steam: 'family management, requests tab', route: '`SteamWeb`: requests tab', serverType: 19 },
+	ParentalFeatureRequest: { steam: 'family management, requests tab', route: '`SteamWeb`: requests tab', serverType: 15 },
+	ParentalPlaytimeRequest: { steam: 'family management, requests tab', route: '`SteamWeb`: requests tab', serverType: 18 },
 	GameRecordingError: { steam: 'explicit no-op', route: 'none' },
-	ParentalFeatureResponse: { steam: 'family management, requests tab', route: '`steam://openurl/` + requests tab', serverType: 20 },
-	ParentalPlaytimeResponse: { steam: 'family management, requests tab', route: '`steam://openurl/` + requests tab', serverType: 21 },
+	ParentalFeatureResponse: { steam: 'family management, requests tab', route: '`SteamWeb`: requests tab', serverType: 20 },
+	ParentalPlaytimeResponse: { steam: 'family management, requests tab', route: '`SteamWeb`: requests tab', serverType: 21 },
 	RequestedGameAdded: { steam: 'library page after a package→app lookup', route: 'none — lookup unavailable here', serverType: 22 },
-	ClipDownloaded: { steam: 'that clip in the Media dialog', route: 'none — Media dialogs have no URL', serverType: 24 },
+	ClipDownloaded: { steam: 'that clip in the Media dialog', route: '`Media.Clip(<clip_id>)`; `Media.Grid` without a clip id', serverType: 24 },
 	GameRecordingStart: { steam: 'explicit no-op', route: 'none' },
-	GameRecordingStop: { steam: 'that clip in the Media dialog', route: '`action:clip:<clip_id>`; `action:media` without a clip id' },
+	GameRecordingStop: { steam: 'that clip in the Media dialog', route: '`Media.Clip(<clip_id>)`; `Media.Grid` without a clip id' },
 	GameRecordingUserMarkerAdded: { steam: 'explicit no-op', route: 'none' },
-	GameRecordingInstantClip: { steam: 'that clip in the Media dialog', route: '`action:clip:<clip_id>`; `action:media` without a clip id' },
-	PlaytestInvite: { steam: 'gated-access page for the app', route: '`steam://openurl/` + gated-access page', serverType: 28 },
-	TradeReversal: { steam: 'your trade history page', route: '`steam://openurl/` + trade history', serverType: 29 },
-	HardwareUpdateAvailable: { steam: 'Settings → Controller (desktop)', route: '`steam://settings/controller`' },
+	GameRecordingInstantClip: { steam: 'that clip in the Media dialog', route: '`Media.Clip(<clip_id>)`; `Media.Grid` without a clip id' },
+	PlaytestInvite: { steam: 'gated-access page for the app', route: '`SteamWeb`: gated-access page', serverType: 28 },
+	TradeReversal: { steam: 'your trade history page', route: '`SteamWeb`: trade history', serverType: 29 },
+	HardwareUpdateAvailable: { steam: 'Settings → Controller (desktop)', route: '`Settings("Controller")`' },
 	ControllerLowBattery: { steam: 'dismiss only', route: 'none' },
 	ControllerConnected: { steam: 'nothing', route: 'none' },
 	ControllerDisconnected: { steam: 'nothing', route: 'none' },
@@ -193,28 +192,30 @@ const doc = `<!-- GENERATED by tools/gen-types-table.mjs. Do not edit; run \`bun
 # Notification types
 
 Every value of \`EClientNotificationType\`: what Steam's own toast click does,
-and which durable fallback this plugin can derive. The actions were read out of
-Steam's shipped UI bundle; \`docs/steam-routing.md\` is the analysis this table summarizes,
-with the citations. "observed" rows were additionally clicked on a real client
-with a Steam window focused. The fallback count runs the URL and action rules
-with valid sample payloads; missing required data can still prevent a fallback.
+and the durable call this plugin runs once Steam's exact handler is gone.
+Each call is the one Steam's handler makes, run on the desktop as its steam://
+route (\`docs/steam-routing.md\`). The actions were read out of Steam's shipped UI
+bundle; \`docs/steam-routing.md\` is the analysis this table summarizes, with
+the citations. "observed" rows were additionally clicked on a real client with
+a Steam window focused. The count runs the routing rules with valid sample
+payloads; missing required data can still prevent a call.
 
-- **${routed}** types have a durable fallback, including media and playtime action tokens
+- **${routed}** types have a durable call
 - **${inert}** types are inert in Steam itself: a click only dismisses
 - Exact replay is independent of this catalog: a proved callback can run on its
   captured surface during the same Steam session even when this table says none
 - A client type absent from this generated catalog falls back only to
-  \`steam://open/main\`; known inert types remain inert
-- Group chat has no durable fallback; its room dispatcher needs session-only
+  \`steam://open/main\` on the desktop; known inert types remain inert
+- Group chat has no durable call; its room dispatcher needs session-only
   toast context, so a missing callback or changed surface leaves the click inert
 - "server" types arrive from the web notification system; their payload is
   \`body_data\` JSON on the toast's React object, not a client protobuf.
 
-| # | Type | Steam's click does | Durable fallback | Basis |
+| # | Type | Steam's click does | Durable call | Basis |
 |---|---|---|---|---|
 ${rows.map((r) => `| ${r.index} | \`${r.name}\` | ${r.steam} | ${r.route} | ${r.basis} |`).join('\n')}
 `;
 
 mkdirSync(join(root, 'docs'), { recursive: true });
 writeFileSync(join(root, 'docs', 'notification-types.md'), doc);
-console.log(`generated docs/notification-types.md (${rows.length} types, ${routed} durable fallbacks)`);
+console.log(`generated docs/notification-types.md (${rows.length} types, ${routed} durable calls)`);

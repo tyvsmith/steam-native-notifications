@@ -278,6 +278,8 @@ test('dismissal discovery requires a matching portal and unambiguous bound notif
     doc.querySelectorAll = () => [{ __reactFiber$test: bound }];
     const win = { name: 'notificationtoasts_42_desktop', document: doc } as Window;
     expect(toastDismissal(win)).toBe(fn);
+    // Steam appends the overlay's process to in-game popup names.
+    expect(toastDismissal({ name: 'notificationtoasts_uid570-42_uid100570', document: doc } as Window)).toBe(fn);
     bound.return = { memoizedProps: { notification, onDismiss: fn }, return: portal };
     expect(toastDismissal(win)).toBe(fn);
     bound.return.memoizedProps.onDismiss = () => {};

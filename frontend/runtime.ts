@@ -1,12 +1,12 @@
 import { dismissalFromTree } from './dismiss';
 import { notify } from './backend';
-import { encodeClickEnvelope, focusKindFor, newClickToken, steamNotificationUrl } from './click';
+import { clickUrlFor, newClickToken } from './click';
 import { typeName } from './generated/notifications';
 import { steamId } from './identity';
 import { notificationFromTree, type DecodedNotification } from './notification';
 import { dlog, safeJson } from './log';
 import { trackOverlayFocus } from './overlay';
-import { clientOverlayAction, clientRoute, DEFAULT_STEAM_ROUTE, serverRoute } from './routes';
+import { clientRoute, DEFAULT_STEAM_ROUTE, serverRoute } from './routes';
 import { startDevControl } from './devfire';
 import { stashToast } from './replay';
 import { popupManager, type Registration, type SteamPopup } from './steam';
@@ -133,14 +133,12 @@ async function deliverToast(win: Window, toast: Toast, text: string): Promise<vo
 
 	let type: number | undefined;
 	let kind: string | undefined;
-	let catalogRoute: string | null = null;
-	let overlayAction: string | null = null;
+	let route: string | null = null;
 	try {
 		if (fromToast) {
 			type = fromToast.type;
 			kind = fromToast.source === 'millennium' ? fromToast.kind : typeName(type);
-			catalogRoute = routeFor(fromToast);
-			if (fromToast.source === 'client') overlayAction = clientOverlayAction(type, fromToast.fields);
+			route = routeFor(fromToast);
             dlog(`from-toast ${name} type=${type} (${kind}) source=${fromToast.source}`, () => {
                 const detail = fromToast.source === 'server'
                     ? `server type=${fromToast.server.type} url=${fromToast.server.url ?? ''} body=${safeJson(fromToast.server.body)}`
@@ -151,13 +149,12 @@ async function deliverToast(win: Window, toast: Toast, text: string): Promise<vo
             });
 		} else {
 			kind = 'Unknown';
-			catalogRoute = DEFAULT_STEAM_ROUTE;
+			route = DEFAULT_STEAM_ROUTE;
 			dlog(`from-toast ${name} unknown: no attached notification`);
 		}
 	} catch (e) {
 		dlog(`from-toast ${name} failed: (enable verboseDiagnostics for details)`, () => `from-toast ${name} failed: ${(e as Error)?.message ?? e}`);
-		catalogRoute = null;
-		overlayAction = null;
+		route = null;
 	}
 	// Capture the handler before any await: Steam may unmount this popup while
 	// settings or the backend are answering. A toast painted before the first
@@ -180,18 +177,13 @@ async function deliverToast(win: Window, toast: Toast, text: string): Promise<vo
 	const suppressed = !policy.sendNative;
 	let clickUrl = '';
 	let replayable = false;
-	const fallback = catalogRoute ?? (overlayAction ? `action:${overlayAction}` : null);
 	if (!suppressed) {
 		try {
 			replayable = stashed ?? stash();
-			if (captureAppId !== null && (replayable || fallback)) {
-				clickUrl = steamNotificationUrl(encodeClickEnvelope({
-					v: 1,
-					token,
-					captureAppId,
-					fallback,
-					focus: focusKindFor(type, fallback),
-				}));
+			if (captureAppId !== null && (replayable || route)) {
+				const built = clickUrlFor(token, captureAppId, route, type);
+				if (built.dropped) dlog(`click-bridge: durable route dropped for ${name}: not allowlisted`);
+				clickUrl = built.url;
 			}
 		} catch (e) {
 			dlog(`click envelope failed for ${name}: (enable verboseDiagnostics for details)`, () => `click envelope failed for ${name}: ${(e as Error)?.message ?? e}`);
@@ -203,7 +195,7 @@ async function deliverToast(win: Window, toast: Toast, text: string): Promise<vo
 	dlog(
         `toast ${name} -> ${safeJson({ type, kind, replayable, click: Boolean(clickUrl), ...policy })}` +
             (suppressed ? ' (suppressed: notifications off)' : ''),
-        () => `toast ${name} -> ${safeJson({ title, body, image, type, kind, replayable, fallback, click: Boolean(clickUrl), ...policy })}` +
+        () => `toast ${name} -> ${safeJson({ title, body, image, type, kind, replayable, route, click: Boolean(clickUrl), ...policy })}` +
 			(suppressed ? ` (suppressed: ${captureAppId === null ? 'unknown surface' : `${overlayCtx ? 'in-game' : 'desktop'} notifications off`})` : ''),
 	);
 	if (policy.sendNative) {

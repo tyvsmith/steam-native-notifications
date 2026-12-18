@@ -24,9 +24,9 @@ function toastWindow(handlers: (() => void)[]): Window {
 test('the stash keeps the latest 256 handlers and evicts the oldest', () => {
 	const tokens = Array.from({ length: 257 }, (_, i) => `token-${i}`);
 	tokens.forEach((token, i) => expect(stashToastHandler(toastWindow([() => {}]), `notificationtoasts_${i}_desktop`, token)).toBe(true));
-	expect(canReplayHandler(tokens[0]!, 0)).toBe(false);
-	expect(canReplayHandler(tokens[1]!, 0)).toBe(true);
-	expect(canReplayHandler(tokens[256]!, 0)).toBe(true);
+	expect(canReplayHandler(tokens[0]!, 0, 0)).toBe(false);
+	expect(canReplayHandler(tokens[1]!, 0, 0)).toBe(true);
+	expect(canReplayHandler(tokens[256]!, 0, 0)).toBe(true);
 });
 
 test('an ambiguous toast logs and retains at most 12 candidates', () => {
