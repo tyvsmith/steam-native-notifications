@@ -145,7 +145,7 @@ tools/fire --replay invoke [toast-name]  # invoke a stashed handler, no click
 | `toast ... -> {... replayable, route, click ...}` | captured replay/durable-route envelope and presentation policy sent for delivery |
 | `toast ... -> {...} (suppressed: ... notifications off)` | the surface toggle kept it off the desktop; not a break |
 | `steam-url: click` then `click-bridge:` | accepted activation reached the bridge; inspect its outcome |
-| `click-bridge: fallback dispatch` | the durable steam:// route ran on the desktop |
+| `click-bridge: fallback dispatch` | a durable route was attempted on the desktop; check the lines after it and the visible destination |
 
 Click-path signatures beyond these (stale drops, refused calls, the stashed
 toast context): the vocabulary table in `docs/architecture.md`, "The click

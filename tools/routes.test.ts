@@ -109,6 +109,13 @@ is('serverRoute 10 General opens the body link',
 	server(10, { link: 'https://store.steampowered.com/news/' }),
 	web('https://store.steampowered.com/news/'));
 is('serverRoute 10 without a link routes nothing', server(10), null);
+for (const [link, route] of [
+	['steam://store/570', 'steam://store/570'],
+	['steam://nav/games/details/570', null],
+	['steam://millennium/sidebar', null],
+] as const) {
+	is(`serverRoute 10 body link ${link} -> ${route}`, server(10, { link }), route);
+}
 is('serverRoute 8 Wishlist with several apps filters the wishlist to them',
 	server(8, { count: 2, appids: [10, 20] }),
 	web('https://store.steampowered.com/wishlist/profiles/76561197960287930/?wng=10,20#sort=discount'));

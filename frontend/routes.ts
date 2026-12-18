@@ -164,6 +164,9 @@ export interface ServerNotification {
  * hang off `/my/`, trade offers off `/profiles/<id64>/`. Mirrored as-is; the
  * inconsistency is Valve's, do not "fix" it.
  */
+/** The steam:// links Steam's own sale and general bodies carry; other steam:// routes stay inert. */
+const BODY_STEAM_LINK = /^steam:\/\/(?:open\/main|open\/apprunningcontrols|store\/\d{1,10}\/?)$/;
+
 export function serverRoute(n: ServerNotification): string | null {
 	const community = resolveUrl('CommunityFrontPage');
 	const store = resolveUrl('StoreFrontPage');
@@ -185,7 +188,9 @@ export function serverRoute(n: ServerNotification): string | null {
 
 		case 6: // Major sale: the link Steam put in the body
 		case 10: // General: likewise
-			return steamWeb(typeof body.link === 'string' ? body.link : null);
+			return typeof body.link === 'string' && (!body.link.startsWith('steam://') || BODY_STEAM_LINK.test(body.link))
+				? steamWeb(body.link)
+				: null;
 
 		case 8: {
 			// Wishlist: several apps -> wishlist filtered to them; one app ->
