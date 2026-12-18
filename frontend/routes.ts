@@ -1,4 +1,4 @@
-import { validSteamWebUrl, type NavCall } from './click';
+import { mediaRoute, validRoute } from './click';
 import { resolveUrl } from './urlstore';
 import { myProfilePath } from './identity';
 import { NOTIFICATION_TYPE_NAMES } from './generated/notifications';
@@ -7,13 +7,14 @@ export const DEFAULT_STEAM_ROUTE = 'steam://open/main';
 export const MILLENNIUM_UPDATES_ROUTE = 'steam://millennium/settings/updates';
 
 /**
- * The call a notification's click should make once exact replay is gone, or
- * null when Steam's own toast click does nothing this plugin can reproduce.
+ * The steam:// route a notification's click runs on the desktop once exact
+ * replay is gone, or null when Steam's own toast click does nothing this
+ * plugin can reproduce.
  *
- * Every rule is the call the type's toast handler in Steam's shipped UI bundle
- * makes on its navigator (or FriendsUI, for chat); the per-type inventory with
- * the minified component names lives in docs/steam-routing.md. Do not add a
- * rule without a row there.
+ * Every rule is the desktop route for the call the type's toast handler in
+ * Steam's shipped UI bundle makes; the per-type inventory with the minified
+ * component names lives in docs/steam-routing.md. Do not add a rule without a
+ * row there.
  *
  * Identity is read from Steam at each call (identity.ts); URL templates are
  * module state loaded once at startup (urlstore.ts). A rule that needs
@@ -23,19 +24,13 @@ export const MILLENNIUM_UPDATES_ROUTE = 'steam://millennium/settings/updates';
 export type PbValue = number | bigint | string;
 
 /**
- * `SteamWeb(url)` on the clicked surface's navigator: what Steam's web-bound
- * toasts call (`Rk`/`Bk` -> `Dk().SteamWeb`). Steam's desktop navigator runs a
- * steam:// argument as a Steam URL and opens anything else as a page; only
- * http(s) and the observed steam:// destinations qualify (click.ts).
+ * Steam's desktop `SteamWeb(url)`: a steam:// URL runs as itself, anything
+ * else through `steam://openurl/`. Only allowlisted routes qualify (click.ts).
  */
-function steamWeb(url: string | null | undefined): NavCall | null {
-	if (!validSteamWebUrl(url)) return null;
-	return { call: 'SteamWeb', args: [url] };
-}
-
-/** Steam's own URL executor, on the desktop: the neutral destination and Millennium's routes. */
-export function steamUrlCall(url: string): NavCall {
-	return { call: 'ExecuteSteamURL', args: [url] };
+function steamWeb(url: string | null | undefined): string | null {
+	if (typeof url !== 'string') return null;
+	const route = url.startsWith('steam://') ? url : `steam://openurl/${url}`;
+	return validRoute(route) ? route : null;
 }
 
 /**
@@ -54,20 +49,13 @@ function fillMyStuff(url: string | null): string | null {
 	return my ? url.replace('%mystuff%', my) : null;
 }
 
-function chatWith(person: PbValue | undefined): NavCall | null {
+function chatWith(person: PbValue | undefined): string | null {
 	const steamid = typeof person === 'bigint' ? person.toString() : person;
-	return typeof steamid === 'string' && /^\d{17}$/.test(steamid) ? { call: 'ShowFriendChatDialog', args: [steamid] } : null;
+	return typeof steamid === 'string' && /^\d{17}$/.test(steamid) ? `steam://friends/message/${steamid}` : null;
 }
 
-function app(appid: PbValue | undefined): NavCall | null {
-	return typeof appid === 'number' && Number.isInteger(appid) && appid > 0 ? { call: 'App', args: [appid] } : null;
-}
-
-const MEDIA_ID = /^[A-Za-z0-9_.-]{1,128}$/;
-
-/** Media.Screenshot/Clip({state:{id}}); the media grid when the id is missing. */
-function media(kind: 'Media.Screenshot' | 'Media.Clip', id: unknown): NavCall {
-	return typeof id === 'string' && MEDIA_ID.test(id) ? { call: kind, args: [id] } : { call: 'Media.Grid', args: [] };
+function app(appid: PbValue | undefined): string | null {
+	return typeof appid === 'number' && Number.isInteger(appid) && appid > 0 ? `steam://nav/games/details/${appid}` : null;
 }
 
 /**
@@ -86,11 +74,10 @@ function pendingInvitesUrl(): string | null {
  * Client-sourced notifications, fields decoded via the schema. Component
  * names are the toast components the master dispatch (`dNi`) returns.
  */
-export function clientCall(type: number, fields: Record<string, PbValue>): NavCall | null {
+export function clientRoute(type: number, fields: Record<string, PbValue>): string | null {
 	switch (type) {
 		// Dk().App(appid): DownloadCompleted `Jji` (observed: switches the
 		// library to that game), CloudSyncFailure `Yji`, CloudSyncConflict `Xji`.
-		// The in-game overlay navigator's App is an empty function.
 		case 1:
 		case 15:
 		case 16:
@@ -115,12 +102,11 @@ export function clientCall(type: number, fields: Record<string, PbValue>): NavCa
 		}
 
 		// SystemUpdate `mMi`: Settings("System"). HardwareUpdateAvailable `gMi`:
-		// Settings("Controller"), or "System" in Big Picture (the bridge applies
-		// that per navigator).
+		// Settings("Controller") on the desktop.
 		case 7:
-			return { call: 'Settings', args: ['System'] };
+			return 'steam://settings/system';
 		case 61:
-			return { call: 'Settings', args: ['Controller'] };
+			return 'steam://settings/controller';
 
 		// GroupChatMessage `yMi`: ShowChatRoomGroupDialog with the toast's own
 		// browserInfo, which does not survive the session. Exact replay only.
@@ -135,24 +121,25 @@ export function clientCall(type: number, fields: Record<string, PbValue>): NavCa
 
 		// Screenshot `qji`: Media.Screenshot({state:{id: screenshot_handle}}).
 		case 14:
-			return media('Media.Screenshot', fields.screenshot_handle);
+			return mediaRoute('screenshot', fields.screenshot_handle);
 
-		// PlaytimeWarning `UMi`: RequestPlaytimeDialog("manual").
+		// PlaytimeWarning `UMi`: RequestPlaytimeDialog("manual") posts a
+		// Parental message no steam:// URL sends; the main window is nearest.
 		case 45:
-			return { call: 'RequestPlaytimeDialog', args: ['manual'] };
+			return DEFAULT_STEAM_ROUTE;
 
 		// GameRecordingStop `rNi`, GameRecordingInstantClip `iNi`:
 		// Media.Clip({state:{id: clip_id}}).
 		case 56:
 		case 58:
-			return media('Media.Clip', fields.clip_id);
+			return mediaRoute('clip', fields.clip_id);
 
 		// Everything else is a dismiss-only toast, an explicit no-op, or a
 		// modal this plugin cannot reproduce. A type absent from the generated
 		// schema is newer than the catalog; opening Steam is the only destination
 		// that does not guess what that notification meant.
 		default:
-			return NOTIFICATION_TYPE_NAMES[type] ? null : steamUrlCall(DEFAULT_STEAM_ROUTE);
+			return NOTIFICATION_TYPE_NAMES[type] ? null : DEFAULT_STEAM_ROUTE;
 	}
 }
 
@@ -177,7 +164,7 @@ export interface ServerNotification {
  * hang off `/my/`, trade offers off `/profiles/<id64>/`. Mirrored as-is; the
  * inconsistency is Valve's, do not "fix" it.
  */
-export function serverCall(n: ServerNotification): NavCall | null {
+export function serverRoute(n: ServerNotification): string | null {
 	const community = resolveUrl('CommunityFrontPage');
 	const store = resolveUrl('StoreFrontPage');
 	const body = n.body ?? {};
@@ -269,7 +256,7 @@ export function serverCall(n: ServerNotification): NavCall | null {
 			return community ? steamWeb(`${community}my/tradehistory`) : null;
 
 		case 24: // Clip downloaded `eNi`: Media.Clip({state:{id: body.clip_id}})
-			return media('Media.Clip', body.clip_id);
+			return mediaRoute('clip', body.clip_id);
 
 		// RequestedGameAdded `BMi` calls App() only after Steam's package->app
 		// lookup, which is not reachable here: nothing.
@@ -279,6 +266,6 @@ export function serverCall(n: ServerNotification): NavCall | null {
 		// A server type absent from the verified catalog gets only the neutral
 		// Steam destination. Exact callback replay still runs first.
 		default:
-			return steamUrlCall(DEFAULT_STEAM_ROUTE);
+			return DEFAULT_STEAM_ROUTE;
 	}
 }
