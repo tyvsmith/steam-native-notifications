@@ -33,6 +33,16 @@ uses the built-in Windows PowerShell 5.1, not PowerShell 7.
 
 To update, replace the `.star` and fully restart Steam. Disabling and re-enabling
 the plugin is not a substitute for a full restart with this packed format.
+The newest stable build always lives at one URL, so a scripted update is one
+download into the plugins directory:
+
+```sh
+curl -L -o "${XDG_DATA_HOME:-$HOME/.local/share}/millennium/plugins/me.tysmith.steam-native-notifications.star" \
+  https://github.com/tyvsmith/steam-native-notifications/releases/latest/download/me.tysmith.steam-native-notifications.star
+```
+
+Millennium only checks for plugin updates through the steambrew.app store, so a
+manually installed build gets no in-client update notice.
 
 To remove, exit Steam and delete the `.star`. On Windows, first remove the
 per-user notification registration from Windows PowerShell 5.1:
