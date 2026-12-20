@@ -28,8 +28,8 @@ Millennium's plugins directory for the platform —
 the .star format `plugin.restart` and disable/enable leave the backend
 STOPPED — the log shows "backend loaded" then "backend unloaded" immediately,
 `tools/mep plugin.status name=me.tysmith.steam-native-notifications` reports
-`running: false`, and `.dev-fire` sits unconsumed. Only a full Steam restart
-recovers it. The frontend was already unreloadable ("Delegating frontend
+`running: false`, and `tools/fire` reports the plugin as not ready. Only a
+full Steam restart recovers it. The frontend was already unreloadable ("Delegating frontend
 load" logs and does not execute).
 
 ```sh
@@ -59,7 +59,9 @@ this step.
 
 ## 3. The tools/fire toggle
 
-The dev poll is gated on **"Accept test commands from tools/fire"** in
+Dev commands travel through Millennium's config store over its local socket
+(no file on disk), so `tools/fire` and `tools/config` must run on the machine
+that runs Steam. They are gated on **"Accept test commands from tools/fire"** in
 Millennium > Plugins > Steam Native Notifications. Ships OFF. Flipping it in the UI
 takes effect immediately, no restart.
 
