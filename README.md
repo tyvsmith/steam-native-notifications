@@ -4,6 +4,9 @@ Send Steam notifications to your operating system, with artwork and click action
 Choose where notifications go while playing and on the desktop. System notifications
 follow your OS settings, including Do Not Disturb and notification history where supported.
 
+![Achievement toast on the desktop](docs/images/toast-achievement.png)
+![Download complete toast on the desktop](docs/images/toast-download.png)
+
 It is a [Millennium](https://steambrew.app) plugin: [install the `.star`](docs/install.md#millennium-plugin).
 Coming from the retired standalone preview? Follow
 [Migrating from standalone](docs/install.md#migrating-from-standalone) first.
@@ -25,6 +28,8 @@ provides the newest `.star` from `main`. For a numbered build, see the
 ## Configure notifications
 
 Open **Steam menu → Millennium → Plugins → ▾ → Configure**.
+
+![Plugin settings page in Millennium](docs/images/settings.png)
 
 | Context | Default | Available choices |
 | --- | --- | --- |
