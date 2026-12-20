@@ -369,7 +369,10 @@ action.
   watch the client, or a working click looks like nothing. Both produced
   wrong conclusions in this project's history.
 - **`tools/fire`** needs the `devFire` developer toggle (visible with
-  `devMode`; see `.claude/skills/live-verify`). No `dev-fire:` log line
+  `devMode`; see `.claude/skills/live-verify`). Commands reach the frontend
+  through Millennium's config store over its local socket, so the tool runs
+  on the machine running Steam; the runtime directory holds no command
+  channel, and a file dropped there is never read. No `dev-fire:` log line
   means the toggle is off or the bundle is stale; a `dev-fire:` line with no
   `from-toast` means one of Steam's own gates ate the toast: SystemUpdate
   allows each update type once a week (in-memory until restart), server
